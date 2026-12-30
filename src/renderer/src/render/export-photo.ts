@@ -11,6 +11,7 @@ import type { Setting } from '../../../shared/xmp/values'
 import { decodeRaw } from './decode'
 import type { Marker } from './marks'
 import { Renderer, uprightSize } from './renderer'
+import { decodeStored, drawUpright } from './upright'
 
 /** The picture is calculated in parts of this many rows, so that it needs little extra memory. */
 const ROWS = 256
@@ -26,7 +27,7 @@ export interface ExportJob {
 /** Red, green, blue and alpha of some rows, as bytes or as numbers from 0 to 1. */
 type Values = Uint8Array | Float32Array
 
-/** Exports photos with a renderer of its own, so that the open photo stays as it is. */
+/** Exports RAW photos with a renderer of its own, so that the open photo stays as it is. */
 export class PhotoExporter {
   private readonly renderer = new Renderer(document.createElement('canvas'))
 
@@ -62,6 +63,36 @@ export class PhotoExporter {
   close(): void {
     this.renderer.close()
   }
+}
+
+/** Exports a JPEG photo without its Camera Raw settings, which only work for RAW photos here. */
+export async function exportJpeg(
+  jpeg: Uint8Array,
+  orientation: Orientation,
+  job: ExportJob
+): Promise<ExportedPicture> {
+  const image = await decodeStored(jpeg)
+  const { colorSpace, longSide } = job.options
+  const stored = exportSize(image, longSide)
+  let drawn
+  try {
+    // The browser converts the colors from the profile of the photo.
+    drawn = drawUpright(image, orientation, stored, colorSpace)
+  } finally {
+    image.close()
+  }
+  const { width, height } = drawn.canvas
+  const { context } = drawn
+  // A canvas that is too large stays empty without an error.
+  if (context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) {
+    throw new Error('The photo is too large')
+  }
+  return encode({ width, height }, job, (kind, firstRow, rows) => {
+    const { data } = context.getImageData(0, firstRow, width, rows, { colorSpace })
+    return kind === 'bytes'
+      ? new Uint8Array(data.buffer)
+      : Float32Array.from(data, (value) => value / 255)
+  })
 }
 
 /** Reads all rows of a picture, a few at a time from the top, and adds the watermark. */

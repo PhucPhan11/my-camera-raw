@@ -3,7 +3,7 @@ import type { ExportPlace, ExportResult, OpenedFile } from '../../shared/api'
 import type { ExportOptions } from '../../shared/export/options'
 import { missingEffects } from '../../shared/xmp/effects'
 import type { Setting } from '../../shared/xmp/values'
-import { PhotoExporter, type ExportJob } from './render/export-photo'
+import { exportJpeg, PhotoExporter, type ExportJob } from './render/export-photo'
 import type { Marker } from './render/marks'
 
 export interface ExportTarget {
@@ -13,17 +13,21 @@ export interface ExportTarget {
 
 /** What is known about the photos before the export starts. */
 export interface ExportCheck {
-  /** IDs of the photos that cannot be exported, because their settings cannot be applied. */
+  /** IDs of the JPEG photos. Their settings cannot be applied. */
   jpegs: ReadonlySet<string>
   /** Effects that the pictures will not have, and in how many photos they are on. */
   missing: ReadonlyMap<string, number>
 }
 
-/** The photos that will be exported, in the order of their numbers. */
+/**
+ * The photos that will be exported, in the order of their numbers. Without a watermark, a JPEG photo
+ * would only be a worse copy of itself, and look as if its settings were lost.
+ */
 export const exportedTargets = (
   targets: readonly ExportTarget[],
-  { jpegs }: ExportCheck
-): ExportTarget[] => targets.filter(({ id }) => !jpegs.has(id))
+  { jpegs }: ExportCheck,
+  hasWatermark: boolean
+): ExportTarget[] => targets.filter(({ id }) => hasWatermark || !jpegs.has(id))
 
 type Problem = 'jpeg' | 'settings' | 'decode' | Extract<ExportResult, { error: string }>['error']
 
@@ -64,7 +68,7 @@ export function useExport(
   /** `marker` draws the watermark. It is missing if there is none. */
   async function run(options: ExportOptions, marker?: Marker) {
     if (state.phase !== 'ready') return
-    const exported = exportedTargets(start.targets, state.check)
+    const exported = exportedTargets(start.targets, state.check, marker !== undefined)
     const count = exported.length
     const folder = await window.api.chooseExportFolder()
     if (folder.status === 'cancelled') return
@@ -144,16 +148,21 @@ async function exportOne(
 ): Promise<'saved' | 'skipped' | 'cancelled' | Problem> {
   const photo = await readPhoto(target, open)
   if (!photo?.file.photo) return 'unreadable'
+  const isJpeg = photo.file.kind === 'jpeg'
   // Exporting without the settings would look like a mistake of the user.
-  if (photo.file.settings.status === 'error') return 'settings'
+  if (!isJpeg && photo.file.settings.status === 'error') return 'settings'
+  const { orientation } = photo.file.photo
   let picture
   // A new one for each photo, because the graphics card can fail in between.
   let exporter: PhotoExporter | undefined
   try {
-    exporter = new PhotoExporter()
-    const raw = await window.api.getRaw(target.id)
-    const { orientation } = photo.file.photo
-    picture = await exporter.run(raw, orientation, photo.settings, job)
+    if (isJpeg) {
+      picture = await exportJpeg(await window.api.getPreview(target.id), orientation, job)
+    } else {
+      exporter = new PhotoExporter()
+      const raw = await window.api.getRaw(target.id)
+      picture = await exporter.run(raw, orientation, photo.settings, job)
+    }
   } catch (error) {
     if (job.signal.aborted) return 'cancelled'
     console.warn('Cannot export the photo.', error)

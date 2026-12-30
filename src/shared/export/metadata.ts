@@ -1,4 +1,4 @@
-import type { ByteSource } from '../photo/source'
+import { InvalidPhotoError, sourceFromBytes, type ByteSource } from '../photo/source'
 import { Tiff, type Directory } from '../photo/tiff'
 import { ascii, bytes, longs, shorts, TYPE, type Directories, type RawTag } from './directory'
 import type { ExportOptions } from './options'
@@ -47,7 +47,28 @@ export interface ExportInfo {
   size: { width: number; height: number }
 }
 
-/** Collects the metadata for an exported file from the photo. */
+/** A TIFF file with one directory, which is empty. */
+const NOTHING = new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+
+/**
+ * Collects the metadata for an exported file from the EXIF data of a JPEG photo. It can be missing
+ * or damaged, which does not stop the app from showing the photo either.
+ */
+export async function readExportMetadataOfJpeg(
+  exif: ByteSource | undefined,
+  options: ExportOptions,
+  info: ExportInfo
+): Promise<Directories> {
+  const empty = sourceFromBytes(NOTHING)
+  try {
+    return await readExportMetadata(exif ?? empty, options, info)
+  } catch (error) {
+    if (!(error instanceof InvalidPhotoError)) throw error
+    return readExportMetadata(empty, options, info)
+  }
+}
+
+/** Collects the metadata for an exported file from a RAW photo. */
 export async function readExportMetadata(
   source: ByteSource,
   { format, metadata, includeLocation, colorSpace }: ExportOptions,

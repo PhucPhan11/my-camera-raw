@@ -22,7 +22,7 @@ import { WatermarkPreview, type OpenPhoto } from './WatermarkPreview'
 type Done = Extract<ExportState, { phase: 'done' }>
 
 const PROBLEMS: Record<Done['problems'][number]['problem'], string> = {
-  jpeg: 'JPEG photos are not exported, because this app cannot apply their settings.',
+  jpeg: 'JPEG photos are not exported without a watermark, because this app cannot apply their settings.',
   settings: 'Its settings cannot be read.',
   decode: 'It cannot be decoded, or the graphics card failed.',
   unreadable: 'It cannot be read. Check that it still exists.',
@@ -31,6 +31,7 @@ const PROBLEMS: Record<Done['problems'][number]['problem'], string> = {
 }
 
 const photos = (count: number) => (count === 1 ? '1 photo' : `${count} photos`)
+const jpegPhotos = (count: number) => (count === 1 ? '1 JPEG photo' : `${count} JPEG photos`)
 
 /** Exports photos as JPEG or TIFF files. */
 export function ExportDialog({
@@ -67,7 +68,8 @@ export function ExportDialog({
       ? 'This logo is damaged or was deleted. Choose another one.'
       : findWatermarkProblem(watermark))
   const isLoading = logo.isOn && !picture
-  const exported = state.phase === 'ready' ? exportedTargets(targets, state.check) : []
+  const isMarked = hasMarks(watermark)
+  const exported = state.phase === 'ready' ? exportedTargets(targets, state.check, isMarked) : []
   const canStart = exported.length > 0 && !problem && !isLoading
   const [first = targets[0]] = exported
 
@@ -102,18 +104,20 @@ export function ExportDialog({
           onSubmit={(event) => {
             event.preventDefault()
             onStart()
-            void run(options, hasMarks(watermark) ? marker : undefined)
+            void run(options, isMarked ? marker : undefined)
           }}
         >
           <div className="export-body">
             <Options options={options} onOptions={onOptions} exported={exported} />
             <section className="watermark" aria-labelledby="watermark-title">
               <h3 id="watermark-title">Watermark</h3>
-              {first && <WatermarkPreview target={first} open={open} marker={marker} />}
+              {first && (
+                <WatermarkPreview key={first.id} target={first} open={open} marker={marker} />
+              )}
               <WatermarkOptions watermark={watermark} onWatermark={onWatermark} logos={logos} />
             </section>
             {state.phase === 'ready' ? (
-              <Notes check={state.check} targets={targets} />
+              <Notes check={state.check} targets={targets} isMarked={isMarked} />
             ) : (
               <p>Reading the settings…</p>
             )}
@@ -313,15 +317,26 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** What the user should know before starting. */
-function Notes({ check, targets }: { check: ExportCheck; targets: readonly ExportTarget[] }) {
+function Notes({
+  check,
+  targets,
+  isMarked
+}: {
+  check: ExportCheck
+  targets: readonly ExportTarget[]
+  isMarked: boolean
+}) {
   const { jpegs, missing } = check
+  /** Missing effects are only listed for RAW photos. */
   const count = targets.length - jpegs.size
-  const leftOut = targets.filter(({ id }) => jpegs.has(id)).map(({ fileName }) => fileName)
+  const jpegNames = targets.filter(({ id }) => jpegs.has(id)).map(({ fileName }) => fileName)
   return (
     <div className="export-notes">
-      {leftOut.length > 0 && (
+      {jpegNames.length > 0 && (
         <p role="note">
-          {photos(leftOut.length)} will be left out: {leftOut.join(', ')}. {PROBLEMS.jpeg}
+          {isMarked
+            ? `${jpegPhotos(jpegNames.length)} will be exported without Camera Raw settings, because this app can only apply them to RAW photos.`
+            : `${photos(jpegNames.length)} will be left out: ${jpegNames.join(', ')}. ${PROBLEMS.jpeg}`}
         </p>
       )}
       {missing.size > 0 && (

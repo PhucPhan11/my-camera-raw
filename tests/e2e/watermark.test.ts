@@ -4,8 +4,12 @@ import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { apply } from '../../src/shared/color/matrix'
 import { convert, decodeSrgb, DISPLAY_P3, encodeSrgb, SRGB } from '../../src/shared/color/spaces'
-import { cornersJpeg, launchApp, openFile, pixelsOf } from '../support/app'
-import { buildRaw } from '../support/photo-files'
+import { iccProfile } from '../../src/shared/export/icc'
+import { finishJpeg } from '../../src/shared/export/jpeg'
+import { readPhoto } from '../../src/shared/photo/read'
+import { sourceFromBytes } from '../../src/shared/photo/source'
+import { cornersJpeg, cornersOf, launchApp, openFile, pixelsOf } from '../support/app'
+import { addToJpeg, buildRaw, buildTiff, rational, short } from '../support/photo-files'
 import {
   buildPng,
   changedBox,
@@ -309,6 +313,192 @@ test('keeps the logo when the original is deleted and the app starts again', asy
   await mark('Logo').getByRole('combobox').selectOption('Logo HT')
   await expect(startButton()).toBeEnabled()
   await expect(mark('Logo').getByRole('button', { name: 'Remove' })).toHaveCount(0)
+})
+
+const read = async (...path: string[]) => new Uint8Array(await readFile(join(...path)))
+
+test('exports RAW and JPEG photos together, and loses none of them', async () => {
+  test.slow()
+  const gps = { 2: rational([10, 1], [20, 1], [30, 1]), 4: rational([106, 1], [1, 1], [0, 1]) }
+  const turned = buildTiff({ tags: { 0x10f: 'PHONE', 0x112: short(6) }, gps })
+  const files: Record<string, Uint8Array> = {
+    'a.arw': raw(),
+    'a.jpg': addToJpeg(preview, { exif: turned }),
+    'b.jpg': preview,
+    // The start is good, so it can be listed, but the picture is missing.
+    'half.jpg': preview.slice(0, 700),
+    'not.jpg': new Uint8Array(1000).fill(65)
+  }
+  for (const [name, bytes] of Object.entries(files)) await writeFile(join(folder, name), bytes)
+  await choose(folder)
+  await page.getByRole('button', { name: 'Open folder…' }).click()
+  await page.getByRole('option').first().click()
+  await page.keyboard.press('Control+a')
+
+  await openDialog()
+  const note = dialog().getByRole('note')
+  await expect(note).toContainText('3 photos will be left out: a.jpg, b.jpg, half.jpg.')
+  await addLogo(
+    buildPng(20, 20, () => ORANGE),
+    { size: 10, opacity: 100, position: 'middle center' }
+  )
+  await expect(note).toContainText('3 JPEG photos will be exported without Camera Raw settings')
+
+  const exportAll = async (into: string, existing: string, withLocation = false) => {
+    await dialog().getByLabel('If a file already exists').selectOption(existing)
+    if (withLocation) {
+      await dialog().getByLabel('Include the place where the photo was taken').check()
+    }
+    await choose(into)
+    await startButton().click()
+    await expect(dialog().getByRole('status')).toContainText('exported to')
+    const text = await dialog().getByRole('status').textContent()
+    const problems = await dialog().getByRole('listitem').allTextContents()
+    await dialog().getByRole('button', { name: 'Close' }).click()
+    await openDialog()
+    return { text, problems }
+  }
+  const failed = [
+    expect.stringMatching(/^half\.jpg: It cannot be decoded/),
+    expect.stringMatching(/^not\.jpg: It cannot be read/)
+  ]
+  /** The shape and corners of the exported files, and that they have the logo. */
+  const looksOf = async (into: string) => {
+    const looks: Record<string, string> = {}
+    for (const name of (await readdir(into)).filter(
+      (name) => !(name in files) || into !== folder
+    )) {
+      const file = await read(into, name)
+      const [center = []] = await pixelsOf(page, file, [[0.5, 0.5]])
+      center.forEach((value, i) => expect(Math.abs(value - (ORANGE[i] ?? 0))).toBeLessThan(8))
+      const { info, orientation } = await readPhoto(sourceFromBytes(file))
+      expect(orientation).toBe(1)
+      const corners = await cornersOf(page, file, 'image/jpeg')
+      looks[name] = `${info.camera ?? '-'} ${corners.replace(/ 000.*/, '')}${info.hasLocation ? ' with place' : ''}` // prettier-ignore
+    }
+    return looks
+  }
+  const TURNED = 'PHONE tall blue red white green'
+  const PLAIN = '- wide red green blue white'
+  const RAW = expect.stringMatching(/^Test Camera wide/)
+
+  for (const existing of ['number', 'skip', 'replace']) {
+    const into = join(target, existing)
+    await mkdir(into)
+    expect(await exportAll(into, existing), existing).toEqual({
+      text: `3 photos exported to “${existing}”.`,
+      problems: failed
+    })
+    expect(await looksOf(into)).toEqual({ 'a.jpg': RAW, 'a-2.jpg': TURNED, 'b.jpg': PLAIN })
+  }
+  // The files are from an earlier export now, so they can be skipped and replaced.
+  const again = await exportAll(join(target, 'skip'), 'skip')
+  expect(again.text).toBe('0 photos exported to “skip”.')
+  expect(again.problems.filter((text) => text.includes('Skipped'))).toHaveLength(3)
+
+  // In the folder of the photos, where replacing would destroy them.
+  await exportAll(folder, 'replace', true)
+  expect(await looksOf(folder)).toEqual({
+    'a-2.jpg': RAW,
+    'a-3.jpg': `${TURNED} with place`,
+    'b-2.jpg': PLAIN
+  })
+  for (const [name, bytes] of Object.entries(files)) {
+    expect(Buffer.compare(await read(folder, name), bytes), name).toBe(0)
+  }
+})
+
+test('turns JPEG photos upright for all 8 orientations', async () => {
+  const originals: Uint8Array[] = []
+  for (let orientation = 1; orientation <= 8; orientation++) {
+    const exif = buildTiff({ tags: { 0x112: short(orientation) } })
+    originals.push(addToJpeg(preview, { exif }))
+    await writeFile(join(folder, `${orientation}.jpg`), originals.at(-1) as Uint8Array)
+  }
+  await choose(folder)
+  await page.getByRole('button', { name: 'Open folder…' }).click()
+  // The preview shows the first selected photo, which is stored on its side.
+  await page.getByRole('option', { name: '6.jpg' }).click()
+  await openDialog()
+  const look = { size: 10, opacity: 100, margin: 0, position: 'top left' }
+  await addLogo(
+    buildPng(20, 20, () => ORANGE),
+    look
+  )
+  await expect.poll(async () => (await boxInPreview()).right).toBeGreaterThan(0)
+  const { width, height, left, top } = await boxInPreview()
+  expect([height > width, left, top]).toEqual([true, 0, 0])
+  await dialog().getByRole('button', { name: 'Cancel' }).click()
+
+  await page.getByRole('option').first().click()
+  await page.keyboard.press('Control+a')
+  await openDialog()
+  await choose(target)
+  await startButton().click()
+  await expect(dialog().getByRole('status')).toContainText('8 photos exported')
+  for (const [index, original] of originals.entries()) {
+    const exported = await read(target, `${index + 1}.jpg`)
+    const name = `Orientation ${index + 1}`
+    // The browser turns the original by itself, so it shows what is correct.
+    const expected = await cornersOf(page, original, 'image/jpeg')
+    expect(await cornersOf(page, exported, 'image/jpeg'), name).toBe(expected)
+    const [corner = []] = await pixelsOf(page, exported, [[0.02, 0.02]])
+    corner.forEach((value, i) => expect(Math.abs(value - (ORANGE[i] ?? 0)), name).toBeLessThan(8))
+  }
+})
+
+test('keeps the colors of JPEG photos with other color profiles', async () => {
+  // The colors of the corners are the strongest ones of Display P3, which sRGB does not have.
+  const strong = finishJpeg(preview, {
+    profile: iccProfile('display-p3'),
+    metadata: { main: new Map() }
+  })
+  await writeFile(join(folder, 'photo.jpg'), strong)
+  await openFile(app, page, join(folder, 'photo.jpg'))
+  await openDialog()
+  await expect(dialog().getByRole('note')).toContainText('1 photo will be left out')
+  await expect(startButton()).toBeDisabled()
+  await addLogo(
+    buildPng(20, 20, () => ORANGE),
+    { size: 10, opacity: 100, position: 'middle center' }
+  )
+  await expect.poll(async () => (await boxInPreview()).right).toBeGreaterThan(0)
+
+  const cornersIn = ({ width, height, values }: Pixels) =>
+    [
+      [0.2, 0.2],
+      [0.8, 0.2],
+      [0.2, 0.8],
+      [0.8, 0.8]
+    ].map(([x = 0, y = 0]) => {
+      // prettier-ignore
+      const at = (Math.floor(y * height) * width + Math.floor(x * width)) * 3
+      return [...values.subarray(at, at + 3)].map((value) => value / 257)
+    })
+  const expectNear = (shown: number[][], colors: number[][]) =>
+    shown.flat().forEach((value, index) => {
+      const difference = Math.abs(value - (colors.flat()[index] ?? 0))
+      expect(difference, JSON.stringify(shown)).toBeLessThanOrEqual(4)
+    })
+  const pure = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]] // prettier-ignore
+  const wide = await exportTiff({ Colors: 'display-p3' })
+  expect([wide.width, wide.height]).toEqual([WIDTH, HEIGHT])
+  expectNear(cornersIn(wide), pure)
+
+  // A photo without a profile has the colors of sRGB, which have other numbers in Display P3.
+  await writeFile(join(folder, 'photo.jpg'), preview)
+  await openFile(app, page, join(folder, 'photo.jpg'))
+  await openDialog()
+  const converted = pure.map((color) => {
+    const light = color.map((value) => decodeSrgb(value / 255)) as [number, number, number]
+    return apply(convert(SRGB, DISPLAY_P3), light).map((value) => encodeSrgb(value) * 255)
+  })
+  const small = { Colors: 'display-p3', Size: 'limited', 'Longer side in pixels': '300' }
+  const limited = await exportTiff(small)
+  expect([limited.width, limited.height]).toEqual([300, 200])
+  expectNear(cornersIn(limited), converted)
+  await openDialog()
+  expectNear(cornersIn(await exportTiff({ Colors: 'srgb' })), pure)
 })
 
 test('explains what is missing or wrong before it starts', async () => {

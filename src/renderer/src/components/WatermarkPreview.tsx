@@ -7,7 +7,7 @@ import { blendMarks } from '../../../shared/export/watermark'
 import type { Setting } from '../../../shared/xmp/values'
 import type { Marker } from '../render/marks'
 import { MEASURED_SIZE } from '../render/renderer'
-import { drawUpright } from '../render/upright'
+import { decodeStored, drawUpright } from '../render/upright'
 import type { DecodedPhoto } from '../render/useRendering'
 import { readPhoto, type ExportTarget } from '../useExport'
 
@@ -86,10 +86,7 @@ async function readPicture(target: ExportTarget, open: OpenPhoto | undefined): P
   }
   const photo = (await readPhoto(target, open))?.file.photo
   if (!photo) throw new Error('The photo cannot be read')
-  const bytes = await window.api.getPreview(target.id)
-  const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }), {
-    imageOrientation: 'none'
-  })
+  const image = await decodeStored(await window.api.getPreview(target.id))
   try {
     const size = exportSize(image, MEASURED_SIZE)
     const { canvas, context } = drawUpright(image, photo.orientation, size, 'srgb')

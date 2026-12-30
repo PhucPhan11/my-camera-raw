@@ -98,6 +98,7 @@ describe('JPEG files', () => {
     expect(photo.orientation).toBe(8)
     expect(cut(file, photo.thumbnail)).toEqual(THUMBNAIL)
     expect(new TextDecoder().decode(cut(file, photo.embeddedXmp))).toBe('<xmp/>')
+    expect(cut(file, photo.exif)).toEqual(exif)
   })
 
   it('still shows a JPEG with damaged EXIF data', async () => {

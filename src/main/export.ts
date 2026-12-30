@@ -5,10 +5,16 @@ import type { ExportedPicture, ExportPlace, ExportResult } from '../shared/api'
 import { join as joinBytes } from '../shared/export/directory'
 import { iccProfile } from '../shared/export/icc'
 import { finishJpeg } from '../shared/export/jpeg'
-import { readExportMetadata, type ExportInfo } from '../shared/export/metadata'
+import {
+  readExportMetadata,
+  readExportMetadataOfJpeg,
+  type ExportInfo
+} from '../shared/export/metadata'
 import { makeName } from '../shared/export/names'
 import { isExportOptions, type ExportOptions } from '../shared/export/options'
 import { BYTES_PER_PIXEL, tiffStart } from '../shared/export/tiff'
+import type { Photo } from '../shared/photo/read'
+import { sourceSlice } from '../shared/photo/source'
 import { withFileSource } from './file-source'
 import { replaceFile } from './replace-file'
 
@@ -24,7 +30,7 @@ const MAX_SIDE = 65535
 const MAX_COUNT = 1_000_000
 
 /** A photo to export, as the main process knows it. */
-export interface ExportSource {
+export interface ExportSource extends Pick<Photo, 'format' | 'exif'> {
   path: string
   caption?: string
   /** Local time: `2026-12-27 14:23:17`. */
@@ -127,12 +133,16 @@ function localTime(date: Date): string {
 
 /** Adds the metadata and the color profile. The place of a photo never leaves this process. */
 async function compose(
-  { path, caption }: ExportSource,
+  { path, format, exif, caption }: ExportSource,
   { bytes, width, height }: ExportedPicture,
   options: ExportOptions
 ): Promise<Uint8Array> {
   const info: ExportInfo = { caption, size: { width, height } }
-  const metadata = await withFileSource(path, (file) => readExportMetadata(file, options, info))
+  const metadata = await withFileSource(path, (file) => {
+    if (format === 'raw') return readExportMetadata(file, options, info)
+    const source = exif && sourceSlice(file, exif.offset, exif.length)
+    return readExportMetadataOfJpeg(source, options, info)
+  })
   const parts = { profile: iccProfile(options.colorSpace), metadata }
   return options.format === 'jpeg'
     ? finishJpeg(bytes, parts)

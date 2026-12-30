@@ -1,10 +1,15 @@
 import type { ColorSpaceName } from '../../../shared/export/options'
 import {
+  hideExif,
   ORIENTATION_TRANSFORMS,
   swapsSides,
   type Orientation
 } from '../../../shared/photo/orientation'
 import type { PixelSize } from '../../../shared/photo/read'
+
+/** Decodes a JPEG as it is stored. Only `drawUpright` turns it, so that it is not turned twice. */
+export const decodeStored = (jpeg: Uint8Array): Promise<ImageBitmap> =>
+  createImageBitmap(new Blob([hideExif(jpeg)], { type: 'image/jpeg' }))
 
 /**
  * Draws a picture upright on a new canvas. `size` is the size to draw it in, as stored: before it

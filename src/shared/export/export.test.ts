@@ -6,7 +6,7 @@ import { sourceFromBytes } from '../photo/source'
 import { Tiff } from '../photo/tiff'
 import { iccProfile } from './icc'
 import { finishJpeg } from './jpeg'
-import { readExportMetadata } from './metadata'
+import { readExportMetadata, readExportMetadataOfJpeg } from './metadata'
 import { DEFAULT_EXPORT, exportSize, isExportOptions, type ExportOptions } from './options'
 import { BYTES_PER_PIXEL, tiffStart } from './tiff'
 
@@ -100,6 +100,26 @@ describe('metadata', () => {
       expect(result.exif).toBeUndefined()
       expect([...result.main.keys()]).toEqual(metadata === 'none' ? [] : [0x13b, 0x8298])
     }
+  })
+
+  it('is the same for the EXIF data of a JPEG photo, and works without it', async () => {
+    const readJpeg = (exif: Uint8Array | undefined, options: Partial<ExportOptions> = {}) => {
+      const source = exif && sourceFromBytes(exif)
+      return readExportMetadataOfJpeg(source, { ...DEFAULT_EXPORT, ...options }, { size })
+    }
+    for (const options of [{}, { includeLocation: true }, { metadata: 'copyright' }] as const) {
+      expect(await readJpeg(photo(), options)).toEqual(await read(options))
+    }
+    const broken = photo().slice(0, 30)
+    for (const exif of [undefined, new Uint8Array(), new Uint8Array(50), broken]) {
+      const { main, exif: rest, gps } = await readJpeg(exif, { includeLocation: true })
+      expect([...main.keys()].sort()).toEqual([0x112, 0x131, 0x213])
+      expect(rest?.size).toBeGreaterThan(0)
+      expect(gps).toBeUndefined()
+      expect((await readJpeg(exif, { metadata: 'copyright' })).main.size).toBe(0)
+    }
+    // Damaged RAW photos are reported, because nothing else can be read from them either.
+    await expect(read({}, broken)).rejects.toThrow()
   })
 
   it('uses the caption of the settings file', async () => {

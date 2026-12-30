@@ -36,6 +36,8 @@ export interface Photo {
   info: PhotoInfo
   /** XMP stored inside a JPEG. RAW files keep their settings in a sidecar instead. */
   embeddedXmp?: ByteRange
+  /** The EXIF data of a JPEG, which has the structure of a TIFF file. A RAW file is one itself. */
+  exif?: ByteRange
 }
 
 /**
@@ -95,8 +97,8 @@ async function readJpeg(source: ByteSource): Promise<Photo> {
     const start = await source.read(offset, Math.min(length, XMP_HEADER.length))
     const header = String.fromCharCode(...start)
     if (header.startsWith(EXIF_HEADER)) {
-      const at = offset + EXIF_HEADER.length
-      Object.assign(photo, await readExifOfJpeg(source, at, length - EXIF_HEADER.length))
+      const exif = { offset: offset + EXIF_HEADER.length, length: length - EXIF_HEADER.length }
+      Object.assign(photo, { exif }, await readExifOfJpeg(source, exif.offset, exif.length))
     } else if (header === XMP_HEADER) {
       photo.embeddedXmp = {
         offset: offset + XMP_HEADER.length,

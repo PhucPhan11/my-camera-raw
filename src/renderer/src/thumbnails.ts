@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { exportSize } from '../../shared/export/options'
-import { drawUpright } from './render/upright'
+import { decodeStored, drawUpright } from './render/upright'
 import { ThumbnailCache } from './thumbnail-cache'
 
 /** Length of the longer side in pixels. Sharp enough for a grid cell on a 2x screen. */
@@ -22,9 +22,7 @@ export function useThumbnail(id: string): string | null | undefined {
 async function makeThumbnail(id: string): Promise<string> {
   const { jpeg, orientation } = await window.api.getThumbnail(id)
   // The browser decodes this outside of the page's thread, so scrolling stays smooth.
-  const image = await createImageBitmap(new Blob([new Uint8Array(jpeg)], { type: 'image/jpeg' }), {
-    imageOrientation: 'none'
-  })
+  const image = await decodeStored(jpeg)
   try {
     const { canvas } = drawUpright(image, orientation, exportSize(image, LONG_SIDE), 'srgb')
     return URL.createObjectURL(await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 }))

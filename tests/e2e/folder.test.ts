@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { cornersJpeg, cornersOf, expectSetting, launchApp } from '../support/app'
-import { buildTiff, short } from '../support/photo-files'
+import { addToJpeg, buildTiff, short } from '../support/photo-files'
 
 const COUNT = 120
 
@@ -79,18 +79,37 @@ test('lists the photos of a folder, and draws only those in view', async () => {
   await expect(photo('IMG_3.ARW')).toHaveCount(0)
 })
 
-test('makes upright thumbnails, and explains when there is none', async () => {
-  const image = photo('IMG_1.ARW').locator('img')
-  await expect(image).toBeVisible()
-  await expect(photo('IMG_3.ARW')).toContainText('No preview')
+/** What an `img` element shows, as a PNG. */
+async function pictureOf(image: Locator): Promise<Uint8Array> {
   const bytes = await image.evaluate(async (element: HTMLImageElement) => {
     const canvas = new OffscreenCanvas(element.naturalWidth, element.naturalHeight)
     canvas.getContext('2d')?.drawImage(element, 0, 0)
     const blob = await canvas.convertToBlob({ type: 'image/png' })
     return [...new Uint8Array(await blob.arrayBuffer())]
   })
+  return new Uint8Array(bytes)
+}
+
+test('makes upright thumbnails, and explains when there is none', async () => {
+  const image = photo('IMG_1.ARW').locator('img')
+  await expect(image).toBeVisible()
+  await expect(photo('IMG_3.ARW')).toContainText('No preview')
   // Turned by 90 degrees, as the orientation says.
-  expect(await cornersOf(page, new Uint8Array(bytes), 'image/png')).toBe(
+  expect(await cornersOf(page, await pictureOf(image), 'image/png')).toBe(
+    'tall blue red white green'
+  )
+})
+
+test('turns the thumbnails of JPEG photos only once', async () => {
+  // The browser would turn them too, see docs/failures/jpeg-turned-twice.md.
+  const upright = join(root, 'Upright')
+  await mkdir(upright)
+  const exif = buildTiff({ tags: { 0x112: short(6) } })
+  await writeFile(join(upright, 'phone.jpg'), addToJpeg(await cornersJpeg(app), { exif }))
+  await openFolder(upright)
+  const image = photo('phone.jpg').locator('img')
+  await expect(image).toBeVisible()
+  expect(await cornersOf(page, await pictureOf(image), 'image/png')).toBe(
     'tall blue red white green'
   )
 })

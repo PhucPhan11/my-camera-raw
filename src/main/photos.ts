@@ -141,14 +141,15 @@ export class Photos {
     )
   }
 
-  /** What the export needs to know about an open RAW photo. */
+  /** What the export needs to know about an open photo. */
   async exportSource(id: string): Promise<ExportSource> {
     const entry = this.entryOf(id)
-    if (!isRaw(entry.path)) throw new Error('This is not a RAW photo')
     const photo = await photoOf(entry)
     const xmp = await readXmpOf(entry, photo).catch(() => undefined)
     return {
       path: entry.path,
+      format: photo.format,
+      exif: photo.exif,
       caption: xmp?.ok ? xmp.caption : undefined,
       capturedAt: photo.info.capturedAt
     }

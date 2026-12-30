@@ -107,6 +107,7 @@ Read the matching note in `docs/failures/` before working in one of these areas.
 - [Electron missing or slow on first launch](docs/failures/electron-first-launch.md)
 - [The mouse of the computer disturbed e2e tests](docs/failures/system-mouse-in-tests.md)
 - [The graph said it was current, but was not](docs/failures/graph-refresh-race.md)
+- [JPEG photos were turned twice](docs/failures/jpeg-turned-twice.md)
 - [Stacked pull request merged into the wrong branch](docs/failures/stacked-pr-wrong-base.md)
 
 ## Knowledge graph

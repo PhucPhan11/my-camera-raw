@@ -2,7 +2,14 @@ import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { buildRaw, fakeJpeg, rational } from '../../tests/support/photo-files'
+import {
+  addToJpeg,
+  buildRaw,
+  buildTiff,
+  fakeJpeg,
+  rational,
+  short
+} from '../../tests/support/photo-files'
 import { DEFAULT_EXPORT, type ExportOptions } from '../shared/export/options'
 import { readPhoto } from '../shared/photo/read'
 import { sourceFromBytes } from '../shared/photo/source'
@@ -104,6 +111,34 @@ describe('ExportFolder', () => {
     const result = await save(photoFolder, { existing: 'replace' })
     if (isSame) expect(result).toMatchObject({ fileName: 'IMG_1-2.jpg' })
     expect(await readFile(join(photoFolder, 'IMG_1.JPG'), 'utf8')).toBe('the photo of the camera')
+  })
+
+  it('exports JPEG photos with the same rules for metadata', async () => {
+    const gps = { 2: rational([10, 1], [20, 1], [30, 1]), 4: rational([106, 1], [1, 1], [0, 1]) }
+    const exif = buildTiff({
+      tags: { 0x10f: 'SONY', 0x112: short(6), 0x10e: 'Old' },
+      exif: { 0x9003: '2026:12:27 14:23:17', 0xa431: 'serial 12345' },
+      gps
+    })
+    const xmp =
+      '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="10,20.5N"><dc:description><rdf:Alt><rdf:li xml:lang="x-default">Giáng sinh</rdf:li></rdf:Alt></dc:description></rdf:Description></rdf:RDF></x:xmpmeta>'
+    await writeFile(join(photoFolder, 'phone.jpg'), addToJpeg(fakeJpeg(), { exif, xmp }))
+    const options = { namePattern: '{name}_{date}', existing: 'replace' } as const
+    const infoOf = async (more: Partial<ExportOptions>) => {
+      const result = await save(target, { ...options, ...more }, { name: 'phone.jpg' })
+      expect(result).toEqual({ status: 'saved', fileName: 'phone_2026-12-27.jpg' })
+      const file = await readFile(join(target, 'phone_2026-12-27.jpg'))
+      for (const secret of ['serial', 'GPSLatitude']) expect(file.includes(secret)).toBe(false)
+      return readPhoto(sourceFromBytes(new Uint8Array(file)))
+    }
+    const { info, orientation } = await infoOf({})
+    expect(info).toMatchObject({ camera: 'SONY', caption: 'Giáng sinh', hasLocation: false })
+    expect(orientation).toBe(1)
+    expect((await infoOf({ includeLocation: true })).info.hasLocation).toBe(true)
+
+    // A photo without any EXIF data.
+    await writeFile(join(photoFolder, 'plain.jpg'), fakeJpeg())
+    expect(await save(target, {}, { name: 'plain.jpg' })).toMatchObject({ status: 'saved' })
   })
 
   it('never loses a picture when photos of one export get the same name', async () => {
