@@ -65,9 +65,8 @@ body {
   white-space: nowrap;
 }
 
-.toolbar button {
+button {
   flex: none;
-  margin-left: auto;
   padding: 6px 14px;
   font: inherit;
   color: var(--text);
@@ -77,11 +76,15 @@ body {
   cursor: pointer;
 }
 
-.toolbar button:hover:enabled {
+.toolbar > button {
+  margin-left: auto;
+}
+
+button:hover:enabled {
   background: #464646;
 }
 
-.toolbar button:disabled {
+button:disabled {
   opacity: 0.6;
   cursor: default;
 }
@@ -218,4 +221,83 @@ body {
 
 .curve-point {
   fill: var(--accent);
+}
+
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.sidebar {
+  flex: 0 0 340px;
+  border-left: 1px solid var(--border);
+}
+
+.notice {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.photo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.photo-frame {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  background: #161616;
+}
+
+.photo-frame.zoom-full {
+  overflow: auto;
+  cursor: grab;
+}
+
+.photo-frame.zoom-full:active {
+  cursor: grabbing;
+}
+
+/* Automatic margins center the photo, but still allow scrolling to its edges. */
+.photo-stage {
+  position: relative;
+  flex: none;
+  margin: auto;
+}
+
+.photo-stage img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  /* The app turns every photo itself, so the browser must not turn it a second time. */
+  image-orientation: none;
+}
+
+.photo-message {
+  margin: auto;
+  color: var(--muted);
+}
+
+.photo-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.photo-tools button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.photo-tools span {
+  margin-left: auto;
+  color: var(--muted);
 }

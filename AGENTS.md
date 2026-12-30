@@ -1,6 +1,6 @@
 # Guide for AI coding tools
 
-My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens an `.xmp` sidecar and shows its Camera Raw settings, read-only. It does not decode RAW photos or save anything yet.
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG) or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, read-only. It does not decode RAW image data or save anything yet, so settings are not applied to the picture.
 
 This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
 
@@ -13,27 +13,32 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 
 ## Project layout
 
-| Path           | Contents                                                                              |
-| -------------- | ------------------------------------------------------------------------------------- |
-| `src/main`     | Electron main process: windows, the file dialog and reading files                     |
-| `src/preload`  | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs   |
-| `src/renderer` | React interface. It has no access to Node or files                                    |
-| `src/shared`   | Types, the XMP parser and the panel table. Used by both sides                         |
-| `tests/e2e`    | Playwright tests that drive the built app. Unit tests sit next to the code they cover |
-| `scripts`      | The checks and graph commands described below                                         |
+| Path            | Contents                                                                              |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `src/main`      | Electron main process: windows, the file dialog and reading files                     |
+| `src/preload`   | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs   |
+| `src/renderer`  | React interface. It has no access to Node or files                                    |
+| `src/shared`    | Types, the photo reader, the XMP parser and the panel table. Used by both sides       |
+| `tests/e2e`     | Playwright tests that drive the built app. Unit tests sit next to the code they cover |
+| `tests/support` | Builds small photo files for tests                                                    |
+| `scripts`       | The checks and graph commands described below                                         |
 
-Opening a file goes: `App.tsx` → `window.api.openXmp()` → `src/main/index.ts` (dialog) → `src/main/xmp-file.ts` (reading) → `src/shared/xmp/parse.ts` (parsing) → back to `App.tsx`, where `src/shared/xmp/panels.ts` arranges the settings into panels.
+Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
+
+RAW photos keep their settings in a sidecar with the same name. JPEG photos keep them inside the file.
 
 ### IPC calls
 
 - `getAppInfo`: name and version of the app
-- `openXmp`: shows the file dialog, then reads and parses the chosen file
+- `openFile`: shows the file dialog, then opens the chosen photo or sidecar
+- `getPreview`: the JPEG to show for an open photo, by its ID
 
 ## Rules
 
 - `src/shared` must not import Electron or Node modules, because the page uses it too. ESLint enforces this, except in tests.
-- The page never sends a file path to the main process. The main process gets paths from its own dialog, so the page cannot read arbitrary files.
+- The page never sends a file path to the main process. The main process gets paths from its own dialog and gives the page random IDs, so the page cannot read arbitrary files.
 - The Content Security Policy in `src/renderer/index.html` stays strict. `electron.vite.config.ts` relaxes it for the dev server only.
+- Photo files are untrusted. Check every offset and size, and report damaged files with `InvalidPhotoError`. See `docs/decisions/photo-reading.md`.
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.
 - XMP values keep their original text in `raw`, so `+0.63` is shown as written.
 - A missing setting is shown as "Not set", never as `0`.

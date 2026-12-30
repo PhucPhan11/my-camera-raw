@@ -1,7 +1,9 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
-import { IPC, type AppInfo, type OpenXmpResult } from '../shared/api'
-import { readXmpFile } from './xmp-file'
+import { IPC, type AppInfo, type OpenResult } from '../shared/api'
+import { PHOTO_EXTENSIONS, Photos } from './photos'
+
+const photos = new Photos()
 
 function createWindow(): void {
   const window = new BrowserWindow({
@@ -41,19 +43,25 @@ ipcMain.handle(IPC.getAppInfo, (): AppInfo => ({
   version: app.getVersion()
 }))
 
-ipcMain.handle(IPC.openXmp, async (event): Promise<OpenXmpResult> => {
+ipcMain.handle(IPC.openFile, async (event): Promise<OpenResult> => {
   const options: OpenDialogOptions = {
-    title: 'Open XMP file',
+    title: 'Open a photo or XMP file',
     properties: ['openFile'],
-    filters: [{ name: 'XMP sidecar', extensions: ['xmp'] }]
+    filters: [
+      { name: 'Photos and XMP sidecars', extensions: [...PHOTO_EXTENSIONS, 'xmp'] },
+      { name: 'Photos', extensions: PHOTO_EXTENSIONS },
+      { name: 'XMP sidecars', extensions: ['xmp'] }
+    ]
   }
   const window = BrowserWindow.fromWebContents(event.sender)
   const { canceled, filePaths } = window
     ? await dialog.showOpenDialog(window, options)
     : await dialog.showOpenDialog(options)
   const [path] = filePaths
-  return canceled || !path ? { status: 'cancelled' } : readXmpFile(path)
+  return canceled || !path ? { status: 'cancelled' } : photos.open(path)
 })
+
+ipcMain.handle(IPC.getPreview, (_event, id: string) => photos.preview(id))
 
 void app.whenReady().then(() => {
   createWindow()

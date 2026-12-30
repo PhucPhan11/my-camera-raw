@@ -8,6 +8,7 @@ import {
   type ElectronApplication,
   type Page
 } from '@playwright/test'
+import { openFile } from '../support/app'
 
 const EXAMPLE = resolve('example/PP_06598.xmp')
 
@@ -31,16 +32,7 @@ test.beforeEach(async () => {
   await page.reload()
 })
 
-/** Clicks "Open XMP…" and answers the system file dialog with a path, or cancels it. */
-async function openXmp(path: string | undefined): Promise<void> {
-  await app.evaluate(({ dialog }, filePath) => {
-    dialog.showOpenDialog = () =>
-      Promise.resolve({ canceled: !filePath, filePaths: filePath ? [filePath] : [] })
-  }, path)
-  const button = page.getByRole('button', { name: 'Open XMP…' })
-  await button.click()
-  await expect(button).toBeEnabled()
-}
+const openXmp = (path: string | undefined) => openFile(app, page, path)
 
 const panel = (title: string) =>
   page.locator('.panel').filter({ has: page.getByRole('heading', { name: title, exact: true }) })

@@ -2,7 +2,7 @@
 
 A desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React.
 
-It is at an early stage. For now it opens an `.xmp` sidecar file and shows its Camera Raw settings, read-only. To try it, choose **Open XMP…** and pick `example/PP_06598.xmp`.
+It is at an early stage. For now it opens ARW and JPEG photos, and shows the preview stored in the file beside its Camera Raw settings, read-only. The settings are not applied to the picture. To try it, choose **Open…** and pick `example/PP_06598.ARW`, or `example/PP_06598.xmp` if you did not download the photo.
 
 ## Requirements
 
@@ -35,16 +35,17 @@ npm run dev
 
 ## Project layout
 
-| Path            | Contents                                                       |
-| --------------- | -------------------------------------------------------------- |
-| `src/main`      | Electron main process: windows and file access                 |
-| `src/preload`   | The typed `window.api` bridge between the page and main        |
-| `src/renderer`  | React user interface, with no direct access to Node or files   |
-| `src/shared`    | Code used by both sides, with no Electron or Node dependencies |
-| `tests/e2e`     | Playwright tests that drive the real app                       |
-| `example`       | A sample photo and its `.xmp` sidecar                          |
-| `scripts`       | Checks for the docs, and commands for the knowledge graph      |
-| `docs/failures` | Problems that happened before, and how to notice them          |
+| Path             | Contents                                                       |
+| ---------------- | -------------------------------------------------------------- |
+| `src/main`       | Electron main process: windows and file access                 |
+| `src/preload`    | The typed `window.api` bridge between the page and main        |
+| `src/renderer`   | React user interface, with no direct access to Node or files   |
+| `src/shared`     | Code used by both sides, with no Electron or Node dependencies |
+| `tests/e2e`      | Playwright tests that drive the real app                       |
+| `example`        | A sample photo and its `.xmp` sidecar                          |
+| `scripts`        | Checks for the docs, and commands for the knowledge graph      |
+| `docs/decisions` | Why things are built the way they are                          |
+| `docs/failures`  | Problems that happened before, and how to notice them          |
 
 ## Working with AI tools
 
