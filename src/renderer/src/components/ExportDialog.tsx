@@ -1,8 +1,11 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import type { OpenedFile } from '../../../shared/api'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { LONG_SIDE, type ExportOptions } from '../../../shared/export/options'
-import type { Setting } from '../../../shared/xmp/values'
+import { findWatermarkProblem, hasMarks, type Watermark } from '../../../shared/export/watermark'
+import { Marker } from '../render/marks'
 import { useExport, type ExportCheck, type ExportState, type ExportTarget } from '../useExport'
+import { useLogos } from '../useWatermark'
+import { WatermarkOptions } from './WatermarkOptions'
+import { WatermarkPreview, type OpenPhoto } from './WatermarkPreview'
 
 type Done = Extract<ExportState, { phase: 'done' }>
 
@@ -23,24 +26,41 @@ export function ExportDialog({
   open,
   options,
   onOptions,
+  watermark,
+  onWatermark,
+  onStart,
   onClose
 }: {
   targets: readonly ExportTarget[]
-  /** The photo that is open, with its settings as they are now. */
-  open?: { file: OpenedFile; settings: readonly Setting[] }
+  open?: OpenPhoto
   options: ExportOptions
   onOptions: (options: ExportOptions) => void
+  watermark: Watermark
+  onWatermark: (watermark: Watermark) => void
+  /** Called when the options are final. */
+  onStart: () => void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => dialog.current?.showModal(), [])
   const { state, run, cancel } = useExport(targets, open)
   const isRunning = state.phase === 'running'
+  const { logo } = watermark
+  const logos = useLogos(logo.id, (id) => onWatermark({ ...watermark, logo: { ...logo, id } }))
+  const { picture, isBroken } = logos
+  const marker = useMemo(() => new Marker(watermark, picture), [watermark, picture])
+  const problem =
+    logo.isOn && isBroken
+      ? 'This logo is damaged or was deleted. Choose another one.'
+      : findWatermarkProblem(watermark)
+  const isLoading = logo.isOn && !picture
+  const canStart = state.phase === 'ready' && state.check.count > 0 && !problem && !isLoading
+  const [first] = targets
 
   return (
     <dialog
       ref={dialog}
-      className="export"
+      className={state.phase === 'done' || isRunning ? 'export' : 'export export-setup'}
       aria-labelledby="export-title"
       onCancel={(event) => {
         event.preventDefault()
@@ -67,13 +87,22 @@ export function ExportDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            void run(options)
+            onStart()
+            void run(options, hasMarks(watermark) ? marker : undefined)
           }}
         >
-          <Options options={options} onOptions={onOptions} />
-          {state.phase === 'ready' ? <Notes check={state.check} /> : <p>Reading the settings…</p>}
+          <div className="export-body">
+            <Options options={options} onOptions={onOptions} />
+            <section className="watermark" aria-labelledby="watermark-title">
+              <h3 id="watermark-title">Watermark</h3>
+              {first && <WatermarkPreview target={first} open={open} marker={marker} />}
+              <WatermarkOptions watermark={watermark} onWatermark={onWatermark} logos={logos} />
+            </section>
+            {state.phase === 'ready' ? <Notes check={state.check} /> : <p>Reading the settings…</p>}
+          </div>
+          {problem && <p role="alert">{problem}</p>}
           <div className="dialog-buttons">
-            <button type="submit" disabled={state.phase !== 'ready' || state.check.count === 0}>
+            <button type="submit" disabled={!canStart}>
               Choose folder and export…
             </button>
             <button type="button" onClick={onClose}>

@@ -3,7 +3,8 @@ import type { ExportResult, OpenedFile } from '../../shared/api'
 import type { ExportOptions } from '../../shared/export/options'
 import { missingEffects } from '../../shared/xmp/effects'
 import type { Setting } from '../../shared/xmp/values'
-import { PhotoExporter } from './render/export-photo'
+import { PhotoExporter, type ExportJob } from './render/export-photo'
+import type { Marker } from './render/marks'
 
 export interface ExportTarget {
   id: string
@@ -56,13 +57,15 @@ export function useExport(
     }
   }, [start])
 
-  async function run(options: ExportOptions) {
+  /** `marker` draws the watermark. It is missing if there is none. */
+  async function run(options: ExportOptions, marker?: Marker) {
     if (state.phase !== 'ready') return
     const { check } = state
     const folder = await window.api.chooseExportFolder()
     if (folder.status === 'cancelled') return
     const cancel = new AbortController()
     stop.current = cancel
+    const job = { options, marker, signal: cancel.signal }
 
     let saved = 0
     const skipped: string[] = []
@@ -76,7 +79,7 @@ export function useExport(
         continue
       }
       setState({ phase: 'running', index: index++, fileName, check })
-      const result = await exportOne(target, start.open, folder.id, options, cancel.signal)
+      const result = await exportOne(target, start.open, folder.id, job)
       if (result === 'saved') saved++
       else if (result === 'skipped') skipped.push(fileName)
       else if (result !== 'cancelled') problems.push({ fileName, problem: result })
@@ -95,7 +98,7 @@ export function useExport(
 }
 
 /** The settings of a photo, or why there are none. */
-async function readPhoto(
+export async function readPhoto(
   { id }: ExportTarget,
   open: { file: OpenedFile; settings: readonly Setting[] } | undefined
 ): Promise<{ file: OpenedFile; settings: readonly Setting[] } | undefined> {
@@ -131,8 +134,7 @@ async function exportOne(
   target: ExportTarget,
   open: { file: OpenedFile; settings: readonly Setting[] } | undefined,
   folderId: string,
-  options: ExportOptions,
-  signal: AbortSignal
+  job: ExportJob
 ): Promise<'saved' | 'skipped' | 'cancelled' | Problem> {
   const photo = await readPhoto(target, open)
   if (!photo?.file.photo) return 'unreadable'
@@ -145,16 +147,16 @@ async function exportOne(
     exporter = new PhotoExporter()
     const raw = await window.api.getRaw(target.id)
     const { orientation } = photo.file.photo
-    picture = await exporter.run(raw, orientation, photo.settings, options, signal)
+    picture = await exporter.run(raw, orientation, photo.settings, job)
   } catch (error) {
-    if (signal.aborted) return 'cancelled'
+    if (job.signal.aborted) return 'cancelled'
     console.warn('Cannot export the photo.', error)
     return 'decode'
   } finally {
     exporter?.close()
   }
   const result = await window.api
-    .exportPhoto(folderId, target.id, picture, options)
+    .exportPhoto(folderId, target.id, picture, job.options)
     .catch(() => ({ status: 'failed', error: 'unwritable' }) as const)
   return result.status === 'failed' ? result.error : result.status
 }

@@ -53,6 +53,12 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - `getThumbnail`: a JPEG to make a thumbnail from, by the photo's ID
 - `getPreview`: the JPEG to show for an open photo, by its ID
 - `getRaw`: the whole file of an open RAW photo, to be decoded, by its ID
+- `getWatermark`: the watermark for exports, a setting of this app
+- `setWatermark`: changes it
+- `getLogos`: the logos to choose from
+- `getLogo`: the picture file of a logo, by its ID
+- `addLogo`: shows the file dialog, and copies the chosen picture to the logos
+- `removeLogo`: moves the copy of a logo to the recycle bin, by its ID
 - `chooseExportFolder`: shows the folder dialog for an export
 - `exportPhoto`: writes an exported picture to that folder, with the metadata of a photo, by its ID
 - `saveSettings`: writes changed settings to the open file or the photo's sidecar, by its ID

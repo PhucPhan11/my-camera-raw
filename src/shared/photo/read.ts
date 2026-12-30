@@ -113,7 +113,7 @@ async function readJpeg(source: ByteSource): Promise<Photo> {
  * The size comes from the file and not from the browser, because the browser may report it with
  * the orientation already applied.
  */
-async function readJpegSize(source: ByteSource): Promise<PixelSize> {
+export async function readJpegSize(source: ByteSource): Promise<PixelSize> {
   for await (const { marker, offset, length } of jpegSegments(source)) {
     const isFrame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)
     if (!isFrame || length < 5) continue
