@@ -1,0 +1,109 @@
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { addToJpeg, buildTiff, fakeJpeg, short } from '../../tests/support/photo-files'
+import { Photos } from './photos'
+
+const PREVIEW = fakeJpeg(300 * 1024)
+const EXAMPLE_XMP = 'example/PP_06598.xmp'
+const EXAMPLE_PHOTO = 'example/PP_06598.ARW'
+
+let folder: string
+const photos = new Photos()
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'photos-'))
+  await writeFile(join(folder, 'a.ARW'), buildTiff({ tags: { 0x112: short(6) }, preview: PREVIEW }))
+  await copyFile(EXAMPLE_XMP, join(folder, 'a.xmp'))
+  await writeFile(join(folder, 'alone.arw'), buildTiff({ preview: PREVIEW }))
+  await writeFile(join(folder, 'broken.arw'), buildTiff({ preview: PREVIEW }))
+  await writeFile(join(folder, 'broken.xmp'), '<x')
+  await writeFile(join(folder, 'rated.arw'), buildTiff({ preview: PREVIEW }))
+  await writeFile(join(folder, 'rated.xmp'), '<rating/>')
+})
+
+afterAll(async () => {
+  await rm(folder, { recursive: true, force: true })
+})
+
+async function open(name: string) {
+  const result = await photos.open(join(folder, name))
+  if (result.status !== 'opened') throw new Error(`Not opened: ${result.error}`)
+  return result.file
+}
+
+describe('Photos', () => {
+  it('opens a RAW photo with the settings beside it', async () => {
+    const file = await open('a.ARW')
+    expect(file).toMatchObject({
+      fileName: 'a.ARW',
+      kind: 'raw',
+      photo: { orientation: 6, size: { width: 30, height: 20 } },
+      settings: { status: 'found', fileName: 'a.xmp' }
+    })
+    expect(file.settings.status === 'found' && file.settings.settings.length).toBe(86)
+    // Larger than the part of the file that is read at once.
+    expect(await photos.preview(file.id)).toEqual(PREVIEW)
+  })
+
+  it('opens a RAW photo without a sidecar, or with one that has no settings', async () => {
+    expect((await open('alone.arw')).settings).toEqual({ status: 'none' })
+    expect((await open('rated.arw')).settings).toEqual({ status: 'none' })
+  })
+
+  it('still opens the photo when its sidecar is damaged', async () => {
+    expect((await open('broken.arw')).settings).toEqual({
+      status: 'error',
+      fileName: 'broken.xmp',
+      error: 'invalid-xml'
+    })
+  })
+
+  it('reads the settings of a JPEG from the file itself, not from a sidecar', async () => {
+    const xmp = await readFile(EXAMPLE_XMP, 'utf8')
+    await writeFile(join(folder, 'b.jpg'), addToJpeg(fakeJpeg(), { xmp }))
+    await writeFile(join(folder, 'a.jpg'), fakeJpeg())
+    expect(await open('b.jpg')).toMatchObject({ kind: 'jpeg', settings: { status: 'found' } })
+    expect((await open('a.jpg')).settings).toEqual({ status: 'none' })
+  })
+
+  it('opens a sidecar by itself', async () => {
+    const file = await open('a.xmp')
+    expect(file).toMatchObject({ kind: 'xmp', settings: { status: 'found' } })
+    await expect(photos.preview(file.id)).rejects.toThrow('not open')
+  })
+
+  it.each([
+    ['missing.arw', 'unreadable'],
+    ['missing.xmp', 'unreadable'],
+    ['broken.xmp', 'invalid-xml'],
+    ['a.cr3', 'unsupported'],
+    ['noise.arw', 'invalid-photo'],
+    ['empty.jpg', 'invalid-photo']
+  ])('explains why %s cannot be opened', async (fileName, error) => {
+    await writeFile(join(folder, 'noise.arw'), 'not a photo at all')
+    await writeFile(join(folder, 'empty.jpg'), '')
+    expect(await photos.open(join(folder, fileName))).toEqual({ status: 'error', fileName, error })
+  })
+
+  it('gives previews only for the file that is open now', async () => {
+    const first = await open('a.ARW')
+    await open('alone.arw')
+    await expect(photos.preview(first.id)).rejects.toThrow('not open')
+    await expect(photos.preview(join(folder, 'a.ARW'))).rejects.toThrow('not open')
+  })
+
+  it('opens the example photo', async ({ skip }) => {
+    const start = (await readFile(EXAMPLE_PHOTO)).subarray(0, 7).toString()
+    if (start === 'version') skip('The example is a Git LFS pointer here')
+    const result = await photos.open(EXAMPLE_PHOTO)
+    if (result.status !== 'opened') throw new Error(result.error)
+    expect(result.file).toMatchObject({
+      kind: 'raw',
+      photo: { orientation: 1, size: { width: 1616, height: 1080 } },
+      settings: { status: 'found' }
+    })
+    expect((await photos.preview(result.file.id)).length).toBe(477746)
+  })
+})
