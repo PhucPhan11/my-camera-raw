@@ -4,6 +4,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  session,
   type IpcMainInvokeEvent,
   type OpenDialogOptions
 } from 'electron'
@@ -25,6 +26,19 @@ const photos = new Photos()
 // Drawing the page with the graphics card took 1.4 GB of its memory after scrolling through 500
 // thumbnails, instead of 0.2 GB. See docs/decisions/folders.md before changing this.
 app.commandLine.appendSwitch('disable-gpu-rasterization')
+
+const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
+
+/**
+ * The app never needs the network. The page cannot use it because of its Content Security Policy,
+ * but that does not cover the worker that decodes photos, and photos are untrusted.
+ */
+function blockNetwork(): void {
+  const urls = ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*']
+  session.defaultSession.webRequest.onBeforeRequest({ urls }, (_details, respond) =>
+    respond({ cancel: true })
+  )
+}
 
 function createWindow(): void {
   const window = new BrowserWindow({
@@ -59,7 +73,6 @@ function createWindow(): void {
 
   window.once('ready-to-show', () => window.show())
 
-  const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
   if (devServerUrl) {
     void window.loadURL(devServerUrl)
   } else {
@@ -136,6 +149,8 @@ ipcMain.handle(IPC.getThumbnail, (_event, id: string) => photos.thumbnail(id))
 
 ipcMain.handle(IPC.getPreview, (_event, id: string) => photos.preview(id))
 
+ipcMain.handle(IPC.getRaw, (_event, id: string) => photos.raw(id))
+
 ipcMain.handle(
   IPC.saveSettings,
   (_event, id: string, changes: unknown, mergeOutsideChanges: unknown): Promise<SaveResult> => {
@@ -145,6 +160,7 @@ ipcMain.handle(
 )
 
 void app.whenReady().then(() => {
+  if (!devServerUrl) blockNetwork()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

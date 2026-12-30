@@ -45,6 +45,7 @@ test('keeps Node out of the page', async () => {
       'getAppInfo',
       'getLabels',
       'getPreview',
+      'getRaw',
       'getSummaries',
       'getThumbnail',
       'openFile',

@@ -29,6 +29,9 @@ export default defineConfig({
     }
   },
   renderer: {
-    plugins: [react(), relaxCspInDev()]
+    plugins: [react(), relaxCspInDev()],
+    worker: { format: 'es' },
+    // Only the worker imports it. Finding it that late would reload the page in development.
+    optimizeDeps: { include: ['@colorhythm/libraw-wasm'] }
   }
 })

@@ -2,7 +2,14 @@ import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { addToJpeg, buildTiff, fakeJpeg, short } from '../../tests/support/photo-files'
+import {
+  addToJpeg,
+  buildRaw,
+  buildTiff,
+  fakeJpeg,
+  long,
+  short
+} from '../../tests/support/photo-files'
 import { Photos } from './photos'
 
 const PREVIEW = fakeJpeg(300 * 1024)
@@ -104,6 +111,26 @@ describe('Photos', () => {
     await open('alone.arw')
     await expect(photos.preview(first.id)).rejects.toThrow('not open')
     await expect(photos.preview(join(folder, 'a.ARW'))).rejects.toThrow('not open')
+  })
+
+  it('gives the whole file of a RAW photo, but only if its sensor data is complete', async () => {
+    const options = { width: 60, height: 40, light: () => [0.5, 0.5, 0.5] as const }
+    const crop = { 0xc61f: long(6, 4), 0xc620: long(48, 32) }
+    const bytes = buildRaw({ ...options, preview: PREVIEW, sensorTags: crop })
+    await writeFile(join(folder, 'full.arw'), bytes)
+    const { id } = await open('full.arw')
+    const raw = await photos.raw(id)
+    expect(raw.crop).toEqual({ x: 6, y: 4, width: 48, height: 32 })
+    expect(Buffer.compare(raw.bytes, bytes)).toBe(0)
+
+    const missing = { 0x117: long(1_000_000) }
+    const damaged = buildRaw({ ...options, preview: PREVIEW, sensorTags: missing })
+    await writeFile(join(folder, 'missing.arw'), damaged)
+    await expect(photos.raw((await open('missing.arw')).id)).rejects.toThrow('outside the file')
+    await expect(photos.raw(id)).rejects.toThrow('not open')
+
+    await writeFile(join(folder, 'photo.jpg'), PREVIEW)
+    await expect(photos.raw((await open('photo.jpg')).id)).rejects.toThrow('not a RAW photo')
   })
 
   it('opens the example photo', async ({ skip }) => {

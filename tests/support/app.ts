@@ -90,3 +90,27 @@ export async function expectSetting(page: Page, name: string, text: string): Pro
     )
     .toBe(text)
 }
+
+/** Colors of an image, from 0 to 255, at places given as parts of its width and height. */
+export async function pixelsOf(
+  page: Page,
+  image: Uint8Array,
+  places: readonly (readonly number[])[]
+): Promise<number[][]> {
+  return page.evaluate(
+    async ({ base64, places }) => {
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      if (!context) throw new Error('No canvas')
+      context.drawImage(bitmap, 0, 0)
+      const at = (part: number, length: number) => Math.min(length - 1, Math.floor(part * length))
+      return places.map(([x = 0, y = 0]) => {
+        const { data } = context.getImageData(at(x, bitmap.width), at(y, bitmap.height), 1, 1)
+        return [...data.slice(0, 3)]
+      })
+    },
+    { base64: Buffer.from(image).toString('base64'), places }
+  )
+}

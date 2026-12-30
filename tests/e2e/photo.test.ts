@@ -60,7 +60,7 @@ test('shows a RAW photo with the settings beside it', async () => {
 
   await expect(page.getByRole('img', { name: 'photo.arw' })).toBeVisible()
   await expectSetting(page, 'Exposure2012', '+0.63')
-  await expect(page.getByText('Settings do not change it yet')).toBeVisible()
+  await expect(page.getByText('This RAW photo cannot be decoded')).toBeVisible()
 
   const photo = await page.locator('.photo').boundingBox()
   const sidebar = await page.locator('.sidebar').boundingBox()

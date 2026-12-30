@@ -9,6 +9,7 @@ import type {
   OpenResult,
   PhotoSummary,
   RatingResult,
+  RawFile,
   SaveResult,
   SettingsState
 } from '../shared/api'
@@ -16,6 +17,7 @@ import type { RatingChange } from '../shared/library/rating'
 import type { PhotoInfo } from '../shared/photo/info'
 import type { Orientation } from '../shared/photo/orientation'
 import { readPhoto, type ByteRange, type Photo } from '../shared/photo/read'
+import { readSensorCrop } from '../shared/photo/sensor'
 import { InvalidPhotoError } from '../shared/photo/source'
 import type { XmpChanges } from '../shared/xmp/write'
 import { withFileSource } from './file-source'
@@ -27,8 +29,8 @@ import {
   type SettingsResult
 } from './xmp-file'
 
-/** Larger previews than this are not from a real photo. */
-const MAX_PREVIEW_BYTES = 200 * 1024 * 1024
+/** Larger photos than this are not from a camera. */
+const MAX_PHOTO_BYTES = 200 * 1024 * 1024
 
 const RAW_EXTENSIONS = ['arw']
 
@@ -99,6 +101,17 @@ export class Photos {
   async preview(id: string): Promise<Uint8Array> {
     const entry = this.entryOf(id)
     return readRange(entry.path, (await photoOf(entry)).preview)
+  }
+
+  /** The whole file of an open RAW photo, to be decoded. */
+  async raw(id: string): Promise<RawFile> {
+    const { path } = this.entryOf(id)
+    if (!isRaw(path)) throw new Error('This is not a RAW photo')
+    return withFileSource(path, async (source) => {
+      if (source.size > MAX_PHOTO_BYTES) throw new Error('The photo is too large')
+      const crop = await readSensorCrop(source)
+      return { bytes: await source.read(0, source.size), crop }
+    })
   }
 
   async thumbnail(id: string): Promise<{ jpeg: Uint8Array; orientation: Orientation }> {
@@ -276,7 +289,7 @@ async function photoOf(entry: Entry): Promise<Photo> {
 }
 
 function readRange(path: string, { offset, length }: ByteRange): Promise<Uint8Array> {
-  if (length > MAX_PREVIEW_BYTES) throw new Error('The preview is too large')
+  if (length > MAX_PHOTO_BYTES) throw new Error('The photo is too large')
   return withFileSource(path, (source) => source.read(offset, length), 0)
 }
 
