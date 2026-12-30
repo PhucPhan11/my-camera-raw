@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   applyEdits,
+  changesBetween,
   completeEdits,
   resetEdit,
+  sameEdits,
   setEdit,
   type Edits,
   type EditValue
 } from '../../shared/edit/edits'
 import { change, EMPTY_HISTORY, redo, undo } from '../../shared/edit/history'
 import type { Setting } from '../../shared/xmp/values'
+
+const NOTHING: Edits = {}
 
 export interface EditActions {
   set: (name: string, value: EditValue) => void
@@ -21,6 +25,8 @@ const DOUBLE_CLICK = { time: 500, distance: 5 }
 /** Keeps the changes to the settings of the open file. `settings` are the ones in the file. */
 export function useEdits(settings: readonly Setting[]) {
   const [history, setHistory] = useState(EMPTY_HISTORY)
+  /** The edits that the file already has. Undo still works after saving. */
+  const [saved, setSaved] = useState(NOTHING)
   const action = useActionCounter()
 
   const update = useCallback(
@@ -48,12 +54,20 @@ export function useEdits(settings: readonly Setting[]) {
     changed: complete,
     /** What the user changed, and can reset. */
     edits,
-    hasChanges: Object.keys(edits).length > 0,
+    /** Whether something is not saved yet. */
+    hasChanges: !sameEdits(saved, complete),
+    wasSaved: saved !== NOTHING,
+    /** What to write to the file. */
+    unsaved: () => changesBetween(settings, saved, complete),
+    markSaved: setSaved,
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     undo: useCallback(() => setHistory(undo), []),
     redo: useCallback(() => setHistory(redo), []),
-    clear: useCallback(() => setHistory(EMPTY_HISTORY), [])
+    clear: useCallback(() => {
+      setHistory(EMPTY_HISTORY)
+      setSaved(NOTHING)
+    }, [])
   }
 }
 

@@ -1,12 +1,9 @@
 import { DOMParser, onErrorStopParsing, type Document, type Element } from '@xmldom/xmldom'
+import { NS } from './names'
 import { convertList, convertText, type Setting, type Structure } from './values'
 
-const CRS = 'http://ns.adobe.com/camera-raw-settings/1.0/'
-const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
-const XML = 'http://www.w3.org/XML/1998/namespace'
-const DC = 'http://purl.org/dc/elements/1.1/'
-const EXIF = 'http://ns.adobe.com/exif/1.0/'
-const XMLNS = 'http://www.w3.org/2000/xmlns/'
+/** Attributes in these say how to read the XML. They are not data. */
+const XML_ONLY: ReadonlySet<string> = new Set([NS.xmlns, NS.xml, NS.rdf])
 
 /** Real files stay far below this. Deeper data is only available as XML. */
 const MAX_DEPTH = 12
@@ -42,21 +39,21 @@ export function parseXmp(xml: string): ParseResult {
   const settings = new Map<string, Setting>()
   let caption: string | undefined
   let hasLocation = false
-  for (const rdf of document.getElementsByTagNameNS(RDF, 'RDF')) {
+  for (const rdf of document.getElementsByTagNameNS(NS.rdf, 'RDF')) {
     for (const description of childElements(rdf)) {
       if (!isRdf(description, 'Description')) continue
       for (const { namespaceURI, localName, value } of description.attributes) {
-        if (namespaceURI === EXIF && localName?.startsWith('GPSL')) hasLocation = true
-        if (namespaceURI === DC && localName === 'description') caption = value
-        if (namespaceURI === CRS && localName) {
+        if (namespaceURI === NS.exif && localName?.startsWith('GPSL')) hasLocation = true
+        if (namespaceURI === NS.dc && localName === 'description') caption = value
+        if (namespaceURI === NS.crs && localName) {
           settings.set(localName, { name: localName, raw: value, value: convertText(value) })
         }
       }
       for (const element of childElements(description)) {
         const { namespaceURI, localName } = element
-        if (namespaceURI === EXIF && localName?.startsWith('GPSL')) hasLocation = true
-        if (namespaceURI === DC && localName === 'description') caption = readCaption(element)
-        if (element.namespaceURI === CRS && element.localName) {
+        if (namespaceURI === NS.exif && localName?.startsWith('GPSL')) hasLocation = true
+        if (namespaceURI === NS.dc && localName === 'description') caption = readCaption(element)
+        if (element.namespaceURI === NS.crs && element.localName) {
           settings.set(element.localName, readElement(element.localName, element))
         }
       }
@@ -73,9 +70,9 @@ export function parseXmp(xml: string): ParseResult {
 
 /** Captions can exist in several languages. The default one is marked, or else comes first. */
 function readCaption(element: Element): string {
-  const entries = [...element.getElementsByTagNameNS(RDF, 'li')]
+  const entries = [...element.getElementsByTagNameNS(NS.rdf, 'li')]
   const chosen =
-    entries.find((entry) => entry.getAttributeNS(XML, 'lang') === 'x-default') ?? entries[0]
+    entries.find((entry) => entry.getAttributeNS(NS.xml, 'lang') === 'x-default') ?? entries[0]
   return (chosen ?? element).textContent ?? ''
 }
 
@@ -98,7 +95,7 @@ function readStructure(element: Element, depth: number): Structure {
   const fields: Structure = []
   if (isPlain(element)) return [{ name: 'Value', value: element.textContent ?? '' }]
   for (const { namespaceURI, localName, value } of element.attributes) {
-    if (localName && ![XMLNS, XML, RDF].includes(namespaceURI ?? '')) {
+    if (localName && !XML_ONLY.has(namespaceURI ?? '')) {
       fields.push({ name: localName, value })
     }
   }
@@ -140,12 +137,12 @@ function childElements(parent: Element): Element[] {
 }
 
 function isRdf(element: Element, localName: string): boolean {
-  return element.namespaceURI === RDF && element.localName === localName
+  return element.namespaceURI === NS.rdf && element.localName === localName
 }
 
 /** Whether an element carries data in attributes, ignoring `xmlns:*` and `xml:lang`. */
 function hasDataAttributes(element: Element): boolean {
   return [...element.attributes].some(
-    ({ namespaceURI }) => namespaceURI !== XMLNS && namespaceURI !== XML
+    ({ namespaceURI }) => namespaceURI !== NS.xmlns && namespaceURI !== NS.xml
   )
 }

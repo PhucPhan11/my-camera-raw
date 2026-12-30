@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
-import { IPC, type AppInfo, type OpenResult } from '../shared/api'
+import { IPC, type AppInfo, type OpenResult, type SaveResult } from '../shared/api'
+import { isSettingChanges } from '../shared/edit/validate'
 import { PHOTO_EXTENSIONS, Photos } from './photos'
 
 const photos = new Photos()
@@ -76,6 +77,14 @@ ipcMain.handle(IPC.openFile, async (event): Promise<OpenResult> => {
 })
 
 ipcMain.handle(IPC.getPreview, (_event, id: string) => photos.preview(id))
+
+ipcMain.handle(
+  IPC.saveSettings,
+  (_event, id: string, changes: unknown, mergeOutsideChanges: unknown): Promise<SaveResult> => {
+    if (!isSettingChanges(changes)) throw new Error('These settings cannot be changed')
+    return photos.save(id, { crs: changes }, mergeOutsideChanges === true)
+  }
+)
 
 void app.whenReady().then(() => {
   createWindow()

@@ -1,6 +1,6 @@
 # Guide for AI coding tools
 
-My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG) or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed but not saved yet. It does not decode RAW image data, so changes do not affect the picture.
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG) or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It does not decode RAW image data, so changes do not affect the picture.
 
 This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
 
@@ -30,11 +30,14 @@ Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.t
 
 Changes to settings live in `src/renderer/src/useEdits.ts`, which uses `src/shared/edit`: `edits.ts` keeps what differs from the file, `history.ts` does undo and redo, and `numbers.ts` writes numbers in Adobe's style. The settings of JPEG photos cannot be changed, because the app does not write photo files.
 
+Saving goes: `App.tsx` → `window.api.saveSettings()` → `src/main/photos.ts` → `src/main/xmp-file.ts` → `src/shared/xmp/write.ts`, which changes the text, and `src/main/replace-file.ts`, which swaps the file. See `docs/decisions/saving.md`.
+
 ### IPC calls
 
 - `getAppInfo`: name and version of the app
 - `openFile`: shows the file dialog, then opens the chosen photo or sidecar
 - `getPreview`: the JPEG to show for an open photo, by its ID
+- `saveSettings`: writes changed settings to the open file or the photo's sidecar, by its ID
 
 ## Rules
 
@@ -43,6 +46,9 @@ Changes to settings live in `src/renderer/src/useEdits.ts`, which uses `src/shar
 - The Content Security Policy in `src/renderer/index.html` stays strict. `electron.vite.config.ts` relaxes it for the dev server only.
 - Photo files are untrusted. Check every offset and size, and report damaged files with `InvalidPhotoError`. See `docs/decisions/photo-reading.md`.
 - Never show, log or pass on the coordinates of a photo. The app only says that a photo has a location.
+- Never write to a photo file, only to `.xmp` files, and only through `saveXmpFile` in `src/main/xmp-file.ts`.
+- Never make up names in Adobe's namespaces.
+- Tests that save must work on copies in a temporary folder, never on `example/`.
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.
 - XMP values keep their original text in `raw`, so `+0.63` is shown as written.
 - One action, such as a whole drag, is one step to undo. `useEdits.ts` counts actions, so components only call `set` and `reset`.

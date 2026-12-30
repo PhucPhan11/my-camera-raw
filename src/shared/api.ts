@@ -1,6 +1,7 @@
 import type { PhotoInfo } from './photo/info'
 import type { Orientation } from './photo/orientation'
 import type { PixelSize } from './photo/read'
+import type { SettingChanges } from './edit/validate'
 import type { Setting } from './xmp/values'
 
 /** API that the preload script exposes to the renderer as `window.api`. */
@@ -10,6 +11,15 @@ export interface Api {
   openFile(): Promise<OpenResult>
   /** The JPEG to show for an open photo, by the ID from `openFile`. */
   getPreview(id: string): Promise<Uint8Array>
+  /**
+   * Saves settings in the open file, or in the sidecar of the open photo. If another program
+   * changed the file, nothing is saved unless `mergeOutsideChanges` is set.
+   */
+  saveSettings(
+    id: string,
+    changes: SettingChanges,
+    mergeOutsideChanges: boolean
+  ): Promise<SaveResult>
 }
 
 export interface AppInfo {
@@ -49,8 +59,26 @@ export type OpenResult =
   | { status: 'opened'; file: OpenedFile }
   | { status: 'error'; fileName: string; error: OpenError }
 
+export type SaveError =
+  /** The file was moved or deleted since it was opened. */
+  | 'missing'
+  | 'unreadable'
+  /** Saving could damage something else in the file, so it was not done. */
+  | 'unsafe'
+  | 'unwritable'
+
+export type SaveResult =
+  | {
+      status: 'saved'
+      /** The settings that the file has now. */
+      settings: SettingsState
+    }
+  | { status: 'changed-outside' }
+  | { status: 'failed'; error: SaveError }
+
 export const IPC = {
   getAppInfo: 'app:get-info',
   openFile: 'file:open',
-  getPreview: 'photo:get-preview'
+  getPreview: 'photo:get-preview',
+  saveSettings: 'file:save-settings'
 } as const
