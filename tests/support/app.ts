@@ -72,3 +72,21 @@ export async function cornersOf(page: Page, image: Uint8Array, type: string): Pr
     { base64: Buffer.from(image).toString('base64'), type }
   )
 }
+
+/** Checks what a setting shows, whether it is text, a number field or a list of choices. */
+export async function expectSetting(page: Page, name: string, text: string): Promise<void> {
+  const cell = page.locator(`[data-setting="${name}"] dd`)
+  await expect(cell).toBeVisible()
+  await expect
+    .poll(
+      () =>
+        cell.evaluate((element) => {
+          const control = element.querySelector('input, select')
+          if (control instanceof HTMLInputElement) return control.value || control.placeholder
+          if (control instanceof HTMLSelectElement) return control.selectedOptions[0]?.text
+          return element.textContent
+        }),
+      { message: name }
+    )
+    .toBe(text)
+}

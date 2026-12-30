@@ -1,28 +1,87 @@
 import type { PanelRow } from '../../../shared/xmp/panels'
+import type { EditActions } from '../useEdits'
+import { CurveEditor } from './CurveEditor'
 import { CurveGraph } from './CurveGraph'
+import { NumberField, Slider } from './NumberControl'
 import { StructureView } from './StructureView'
 import { ValueBar } from './ValueBar'
 
-export function SettingRow({ row }: { row: PanelRow }) {
-  const { label, name, names, range, setting } = row
+export interface RowProps {
+  row: PanelRow
+  /** Missing if the settings cannot be changed. */
+  actions?: EditActions
+  isChanged: boolean
+  canReset: boolean
+}
+
+export function SettingRow({ row, actions, isChanged, canReset }: RowProps) {
+  const { label, name, range, setting } = row
+  const isCurve = /^ToneCurvePV2012/.test(name)
+  const curve = setting?.value.kind === 'curve' ? setting.value.points : undefined
 
   return (
-    <div className="row" data-setting={name}>
-      <dt title={name}>{label}</dt>
-      <dd>
-        {!setting ? (
-          <span className="not-set">Not set</span>
-        ) : setting.value.kind === 'structure' ? null : (
-          <span className="value">{names?.[setting.raw] ?? (setting.raw || 'Empty')}</span>
+    <div
+      className={isChanged ? 'row changed' : 'row'}
+      data-setting={name}
+      data-set={setting ? '' : undefined}
+    >
+      <dt title={name} onDoubleClick={() => canReset && actions?.reset(name)}>
+        {label}
+        {isChanged && <span className="visually-hidden"> (changed)</span>}
+      </dt>
+      <dd className={actions && (range || row.names || isCurve) ? 'control' : undefined}>
+        {canReset && actions && (
+          <button
+            type="button"
+            className="reset"
+            aria-label={`Reset ${label}`}
+            title="Reset"
+            onClick={() => actions.reset(name)}
+          >
+            ↺
+          </button>
         )}
+        <Value row={row} actions={actions} />
       </dd>
+      {range && actions && <Slider row={row} range={range} actions={actions} />}
+      {range && !actions && setting?.value.kind === 'number' && (
+        <ValueBar value={setting.value.number} range={range} />
+      )}
+      {isCurve && actions && (!setting || curve) ? (
+        <CurveEditor label={label} points={curve} onChange={(items) => actions.set(name, items)} />
+      ) : (
+        curve && <CurveGraph points={curve} />
+      )}
       {setting?.value.kind === 'structure' && (
         <StructureView label={label} structures={setting.value.entries} xml={setting.raw} />
       )}
-      {setting?.value.kind === 'number' && range && (
-        <ValueBar value={setting.value.number} range={range} />
-      )}
-      {setting?.value.kind === 'curve' && <CurveGraph points={setting.value.points} />}
     </div>
   )
+}
+
+function Value({ row, actions }: Pick<RowProps, 'row' | 'actions'>) {
+  const { label, name, names, range, setting } = row
+  if (actions && range) return <NumberField row={row} range={range} actions={actions} />
+  if (actions && names) {
+    const isKnown = setting && Object.hasOwn(names, setting.raw)
+    return (
+      <select
+        aria-label={label}
+        value={setting?.raw ?? ''}
+        onChange={(event) => actions.set(name, event.target.value)}
+      >
+        {!setting && <option value="">Not set</option>}
+        {setting && !isKnown && <option value={setting.raw}>{setting.raw}</option>}
+        {Object.entries(names).map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+    )
+  }
+  if (!setting) return <span className="not-set">Not set</span>
+  if (setting.value.kind === 'structure') return null
+  const text = names && Object.hasOwn(names, setting.raw) ? names[setting.raw] : setting.raw
+  return <span className="value">{text || 'Empty'}</span>
 }

@@ -98,7 +98,9 @@ export function PhotoView({
         <button type="button" aria-pressed={zoom === 'full'} onClick={() => setZoom('full')}>
           100%
         </button>
-        {file.kind === 'raw' && <span>Preview from the camera. Settings are not applied.</span>}
+        {file.kind === 'raw' && (
+          <span>Preview from the camera. Settings do not change it yet.</span>
+        )}
       </div>
     </section>
   )

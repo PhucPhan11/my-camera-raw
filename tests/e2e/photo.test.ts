@@ -8,7 +8,7 @@ import {
   type ElectronApplication,
   type Page
 } from '@playwright/test'
-import { cornersJpeg, cornersOf, openFile } from '../support/app'
+import { cornersJpeg, cornersOf, expectSetting, openFile } from '../support/app'
 import { addToJpeg, buildTiff, fakeJpeg, rational, short } from '../support/photo-files'
 
 const EXAMPLE = resolve('example/PP_06598.ARW')
@@ -59,8 +59,8 @@ test('shows a RAW photo with the settings beside it', async () => {
   await waitForPhoto()
 
   await expect(page.getByRole('img', { name: 'photo.arw' })).toBeVisible()
-  await expect(page.locator('[data-setting="Exposure2012"] dd')).toHaveText('+0.63')
-  await expect(page.getByText('Settings are not applied')).toBeVisible()
+  await expectSetting(page, 'Exposure2012', '+0.63')
+  await expect(page.getByText('Settings do not change it yet')).toBeVisible()
 
   const photo = await page.locator('.photo').boundingBox()
   const sidebar = await page.locator('.sidebar').boundingBox()
@@ -148,7 +148,7 @@ test('shows the info of a photo and warns about its location', async () => {
 
 test('explains missing settings, unreadable previews and damaged files', async () => {
   await open('no-settings.jpg', corners)
-  await expect(page.getByRole('status')).toHaveText('This photo has no Camera Raw settings yet.')
+  await expect(page.getByRole('status')).toHaveText('This photo has no Camera Raw settings.')
 
   await open('bad-preview.arw', buildTiff({ preview: fakeJpeg(200) }))
   await expect(page.locator('.photo').getByRole('alert')).toContainText("can't be shown")
@@ -173,5 +173,5 @@ test('opens the example photo', async () => {
     .getByRole('img', { name: 'PP_06598.ARW' })
     .evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])
   expect(size).toEqual([1616, 1080])
-  await expect(page.locator('[data-setting] .value')).toHaveCount(86)
+  await expect(page.locator('[data-setting][data-set]')).toHaveCount(86)
 })
