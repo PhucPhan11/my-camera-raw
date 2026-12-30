@@ -45,6 +45,21 @@ describe('edits', () => {
     expect(completeEdits(SETTINGS, { Dehaze: '0' })).toEqual({ Dehaze: '0' })
   })
 
+  it('adds the other half of the white balance from the camera', () => {
+    const asShot = { Temperature: '5300', Tint: '+42' }
+    const both = { Temperature: '6000', Tint: '+42', WhiteBalance: 'Custom' }
+    expect(completeEdits([], { Temperature: '6000' }, asShot)).toEqual(both)
+    // The file has a tint already, so it stays.
+    expect(completeEdits(SETTINGS, { Temperature: '6000' }, asShot)).not.toHaveProperty('Tint')
+    expect(completeEdits([], { Dehaze: '0' }, asShot)).toEqual({ Dehaze: '0' })
+    // Undoing after saving removes what was added.
+    expect(changesBetween([], both, {})).toEqual({
+      Temperature: null,
+      Tint: null,
+      WhiteBalance: null
+    })
+  })
+
   it('only ever names settings that exist in PANELS', () => {
     const names = PANELS.flatMap((p) => p.groups.flatMap((g) => g.settings.map((s) => s.name)))
     expect(names).toEqual(expect.arrayContaining(['WhiteBalance', 'ToneCurveName2012']))

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { cameraProfile, type CameraProfile } from '../../../shared/color/camera'
-import type { Develop } from '../../../shared/color/develop'
+import { lumaOf, type Develop } from '../../../shared/color/develop'
 import type { Orientation } from '../../../shared/photo/orientation'
 import type { PixelSize } from '../../../shared/photo/read'
 import { decodeRaw } from './decode'
@@ -46,7 +46,7 @@ export function useRendering(id: string, orientation: Orientation, isRaw: boolea
       const profile = cameraProfile(sensor.colors)
       if (!profile) throw new Error('The colors of the camera make no sense')
       const renderer = getRenderer()
-      renderer.load(sensor, orientation)
+      renderer.load(sensor, orientation, lumaOf(profile))
       signal.addEventListener('abort', () => renderer.unload())
       renderer.canvas.addEventListener('webglcontextlost', fail, { signal })
       setRendering({

@@ -4,10 +4,20 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { cameraProfile } from '../../src/shared/color/camera'
-import { developPixel, toneTable, type Develop } from '../../src/shared/color/develop'
-import type { Matrix, Vector } from '../../src/shared/color/matrix'
-import { cornersJpeg, cornersOf, openFile, pixelsOf, launchApp } from '../support/app'
+import { cameraProfile, type CameraProfile } from '../../src/shared/color/camera'
+import { developPixel, prepareDevelop } from '../../src/shared/color/develop'
+import { lookOf } from '../../src/shared/color/look'
+import type { Vector } from '../../src/shared/color/matrix'
+import { parseXmp } from '../../src/shared/xmp/parse'
+import type { Setting } from '../../src/shared/xmp/values'
+import {
+  cornersJpeg,
+  cornersOf,
+  expectSetting,
+  launchApp,
+  openFile,
+  pixelsOf
+} from '../support/app'
 import { buildRaw, long, short, TEST_CAMERA, type RawOptions } from '../support/photo-files'
 
 const EXAMPLE = resolve('example/PP_06598.ARW')
@@ -21,6 +31,10 @@ test.beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), 'my-camera-raw-render-'))
   ;({ app, page } = await launchApp('--force-color-profile=srgb'))
   preview = await cornersJpeg(app)
+  // Discards the changes of a test when the next one reloads the page.
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBoxSync = () => 0
+  })
 })
 
 test.afterAll(async () => {
@@ -56,12 +70,29 @@ const chart = {
   light: (x: number): Vector => COLORS[Math.floor(x / 60)] ?? [0, 0, 0]
 }
 
-function expectedColors(change: Partial<Develop> = {}): number[][] {
-  const profile = cameraProfile(TEST_CAMERA)
-  if (!profile) throw new Error('No profile')
-  const toProPhoto: Matrix = profile.toProPhoto(profile.asShot)
-  const develop = { toProPhoto, tone: toneTable(), ...change }
-  return COLORS.map((color) => developPixel(color, develop).map((value) => value * 255))
+const profile = cameraProfile(TEST_CAMERA)
+if (!profile) throw new Error('No profile')
+const { asShot } = profile
+
+/** What the calculation says, from 0 to 255. The graphics card should show the same. */
+function expected(color: Vector, settings: readonly Setting[] = []): number[] {
+  const develop = prepareDevelop(lookOf(settings, asShot), profile as CameraProfile)
+  return developPixel(color, develop).map((value) => value * 255)
+}
+
+/** The colors in the middle of the patches of the chart. */
+async function shownPatches(): Promise<number[][]> {
+  const places = COLORS.map((_, index) => [(index + 0.5) / COLORS.length, 0.5])
+  return pixelsOf(page, await decoded().screenshot(), places)
+}
+
+/** The largest difference between the chart on the screen and the calculation. */
+async function chartDifference(settings: readonly Setting[] = []): Promise<number> {
+  const shown = await shownPatches()
+  const differences = COLORS.flatMap((color, patch) =>
+    expected(color, settings).map((value, i) => Math.abs((shown[patch]?.[i] ?? 0) - value))
+  )
+  return Math.max(...differences)
 }
 
 test('decodes a RAW photo and shows the same colors as the calculation', async () => {
@@ -73,20 +104,104 @@ test('decodes a RAW photo and shows the same colors as the calculation', async (
     if (['error', 'warning'].includes(message.type())) errors.push(message.text())
   })
   await openRaw('chart.arw', chart)
-  await expect(page.getByText('Decoded RAW photo')).toBeVisible()
+  await expect(decoded()).toBeVisible()
   await expect(page.getByRole('img', { name: 'chart.arw' })).toHaveCount(1)
-  const shown = await pixelsOf(
-    page,
-    await decoded().screenshot(),
-    COLORS.map((_, index) => [(index + 0.5) / COLORS.length, 0.5])
-  )
-  expectedColors().forEach((expected, patch) => {
-    expected.forEach((value, channel) => {
-      const difference = Math.abs((shown[patch]?.[channel] ?? 0) - value)
-      expect(difference, `patch ${patch}, channel ${channel}`).toBeLessThanOrEqual(1.5)
-    })
-  })
+  expect(await chartDifference()).toBeLessThanOrEqual(1.5)
   expect(errors).toEqual([])
+})
+
+/** Settings that together use every step of the calculation. */
+const SETTINGS: Record<string, string>[] = [
+  { Exposure2012: '+1.00' },
+  { Exposure2012: '-1.35', Highlights2012: '-100', Shadows2012: '+100' },
+  { Highlights2012: '+80', Shadows2012: '-60' },
+  { Contrast2012: '+70', Whites2012: '-50', Blacks2012: '+60' },
+  { Contrast2012: '-40', Whites2012: '+50', Blacks2012: '-60' },
+  { Vibrance: '+80', Saturation: '-20' },
+  { Vibrance: '-60', Saturation: '+50' },
+  { WhiteBalance: 'Custom', Temperature: '3800', Tint: '-20' },
+  { WhiteBalance: 'As Shot', Temperature: '3800', Tint: '-20' },
+  { ParametricShadows: '+60', ParametricDarks: '-50', ParametricLights: '+70' }
+]
+
+const CURVES = `
+  <crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 20</rdf:li><rdf:li>90, 60</rdf:li><rdf:li>255, 240</rdf:li></rdf:Seq></crs:ToneCurvePV2012>
+  <crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>128, 160</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue>`
+
+function sidecar(settings: Record<string, string>, elements = ''): string {
+  const attributes = Object.entries(settings).map(([name, value]) => `crs:${name}="${value}"`)
+  return `<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   ${attributes.join('\n   ')}>${elements}
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>`
+}
+
+test('shows the same colors as the calculation with every kind of setting', async () => {
+  const cases = [...SETTINGS.map((settings) => sidecar(settings)), sidecar({ Tint: '0' }, CURVES)]
+  for (const [index, xmp] of cases.entries()) {
+    const result = parseXmp(xmp)
+    if (!result.ok) throw new Error(result.error)
+    await writeFile(join(folder, `settings-${index}.xmp`), xmp)
+    await openRaw(`settings-${index}.arw`, chart)
+    const name = { name: `settings-${index}.arw` }
+    await expect(page.getByRole('img', name).and(page.locator('.decoded'))).toBeVisible()
+    const text = JSON.stringify(SETTINGS[index] ?? 'curves')
+    expect(await chartDifference(result.settings), text).toBeLessThanOrEqual(1.6)
+  }
+})
+
+test('changes the picture with a slider, and shows it without settings', async () => {
+  await openRaw('edit.arw', chart)
+  await expect(decoded()).toBeVisible()
+  const setting = (name: string, number: number): Setting => ({
+    name,
+    raw: String(number),
+    value: { kind: 'number', number }
+  })
+  const near = (settings: Setting[]) =>
+    expect.poll(() => chartDifference(settings)).toBeLessThanOrEqual(1.6)
+  const slider = (name: string) => page.locator(`[data-setting="${name}"] .slider`)
+
+  await slider('Exposure2012').press('Shift+ArrowRight')
+  await expectSetting(page, 'Exposure2012', '+0.50')
+  await near([setting('Exposure2012', 0.5)])
+
+  // Holding the key, and the button.
+  await page.keyboard.down('b')
+  await near([])
+  await page.keyboard.up('b')
+  await near([setting('Exposure2012', 0.5)])
+  const before = page.getByRole('button', { name: 'Before' })
+  await before.click()
+  await expect(before).toHaveAttribute('aria-pressed', 'true')
+  await near([])
+  await before.click()
+
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await near([])
+
+  // The slider starts at the light of the camera, and the missing half is added.
+  const start = Math.round(asShot.temperature / 50) * 50
+  await slider('Temperature').press('ArrowLeft')
+  await expectSetting(page, 'Temperature', String(start - 50))
+  await expectSetting(page, 'Tint', `+${Math.round(asShot.tint)}`)
+  await near([setting('Temperature', start - 50), setting('Tint', Math.round(asShot.tint))])
+})
+
+test('marks settings that do not change the picture, but only for a decoded photo', async () => {
+  const mark = (name: string) => page.locator(`[data-setting="${name}"] .ignored`)
+  await openRaw('marks.arw', chart)
+  await expect(page.getByText('Settings marked ○ are not shown yet.')).toBeVisible()
+  await expect(mark('Texture')).toBeVisible()
+  await expect(mark('Exposure2012')).toHaveCount(0)
+  const path = join(folder, 'alone.xmp')
+  await writeFile(path, sidecar({ Texture: '+20' }))
+  await openFile(app, page, path)
+  await expectSetting(page, 'Texture', '+20')
+  await expect(mark('Texture')).toHaveCount(0)
 })
 
 /** The corners for each orientation, row by row, after the photo is turned upright. */
@@ -146,22 +261,19 @@ test('shows the right part at 100%, also after scrolling', async () => {
       return [value, value, value]
     }
   })
-  await expect(page.getByText('Decoded RAW photo')).toBeVisible()
+  await expect(decoded()).toBeVisible()
   await page.getByRole('button', { name: '100%' }).click()
   const frame = page.locator('.photo-frame')
   const gray = async () => {
     const [pixel] = await pixelsOf(page, await decoded().screenshot(), [[0.02, 0.02]])
     return pixel?.[0] ?? 0
   }
-  const profile = cameraProfile(TEST_CAMERA)
-  if (!profile) throw new Error('No profile')
-  const develop = { toProPhoto: profile.toProPhoto(profile.asShot), tone: toneTable() }
-  const expected = (x: number, factor: number) => {
+  const expectedGray = (x: number, factor: number) => {
     const value = step(x) * factor
-    return developPixel([value, value, value], develop)[0] * 255
+    return expected([value, value, value])[0] ?? 0
   }
   const ratio = await page.evaluate(() => window.devicePixelRatio)
-  expect(Math.abs((await gray()) - expected(0, 1))).toBeLessThanOrEqual(1.5)
+  expect(Math.abs((await gray()) - expectedGray(0, 1))).toBeLessThanOrEqual(1.5)
   for (const [x, y, factor] of [
     [850, 100, 1],
     [450, 820, 0.2]
@@ -172,7 +284,7 @@ test('shows the right part at 100%, also after scrolling', async () => {
     ] as const)
     const text = `at ${x}, ${y}`
     await expect
-      .poll(async () => Math.abs((await gray()) - expected(x, factor)), { message: text })
+      .poll(async () => Math.abs((await gray()) - expectedGray(x, factor)), { message: text })
       .toBeLessThanOrEqual(1.5)
   }
 })
@@ -189,7 +301,7 @@ test('keeps the preview of the camera if a photo cannot be decoded', async () =>
   await expect(page.locator('.photo-stage img')).toBeVisible()
 
   await openRaw('good.arw', chart)
-  await expect(page.getByText('Decoded RAW photo')).toBeVisible()
+  await expect(decoded()).toBeVisible()
 })
 
 test('keeps the decoder away from the network', async () => {
@@ -229,7 +341,7 @@ test('decodes the example photo', async () => {
   const start = (await readFile(EXAMPLE)).subarray(0, 7).toString()
   test.skip(start === 'version', 'The example is a Git LFS pointer here')
   await openFile(app, page, EXAMPLE)
-  await expect(page.getByText('Decoded RAW photo')).toBeVisible()
+  await expect(decoded()).toBeVisible()
   await page.getByRole('button', { name: '100%' }).click()
   const ratio = await page.evaluate(() => window.devicePixelRatio)
   await expect

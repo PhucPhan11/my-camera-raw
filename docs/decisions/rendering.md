@@ -6,7 +6,19 @@ LibRaw, compiled to WebAssembly, only unpacks the sensor data. Everything after 
 
 1. **Load, once per photo:** subtract the black level, apply the white balance of the camera, and find the two missing colors of every pixel (demosaicing). Areas that are too bright for the sensor are repaired, so that they are white and not pink.
 2. **View, when the window or zoom changes:** average the visible part to the size that is shown. At 100%, only the visible pixels are used.
-3. **Develop, for every change:** camera colors → linear ProPhoto RGB → tone curve → sRGB. It is fast, because it only works on the pixels of the screen.
+3. **Develop, for every change:** the steps below. It is fast, because it only works on the pixels of the screen.
+
+### The order of the steps
+
+1. **White balance** and the camera matrix, together in one matrix, to linear ProPhoto RGB. This color space is large enough for everything a camera records.
+2. **Exposure:** one stop doubles the light.
+3. **Highlights and Shadows**, by the brightness of the area around a pixel. So a dark detail in a bright area keeps its contrast. The areas follow edges, which avoids halos.
+4. **Whites**, then the look before any edits (`baseCurve`), **Blacks**, **Contrast**, the **parametric curve** and the **point curve**. They only depend on the brightness, so they are one table.
+5. The **curves for red, green and blue**
+6. **Vibrance and Saturation**
+7. Conversion to sRGB
+
+Light up to four times brighter than white is kept until step 4, so Exposure, Highlights and Whites can bring back details.
 
 ## Why
 
@@ -24,6 +36,8 @@ The package has a small team, so its version is fixed. Only `src/renderer/src/re
 - The camera matrix comes from LibRaw, which has the one that Adobe publishes for each camera.
 - Sensor data looks dark and flat. `baseCurve` in `src/shared/color/curves.ts` is close to the JPEG that the camera of the example makes.
 - **It is not the look of Camera Raw.** Adobe's profiles and formulas are not public. The colors are close, but not the same.
+- The strengths of the sliders are our own choice, made by eye. `never makes a brighter place darker` in `src/shared/color/develop.test.ts` checks that no combination of them turns tones around.
+- Temperature and Tint start at the light that the camera assumed. If only one is set, the other one is saved too, because Camera Raw could assume something else.
 - Colors that an sRGB screen cannot show are cut off, so very strong blue or purple light loses some detail.
 
 ## What was measured
@@ -34,6 +48,7 @@ With the example of 24 megapixels, on a laptop with an Intel Iris Xe:
 - A known picture, turned into sensor data and back, differs by 45.3 dB. LibRaw's own methods reach 45.4 dB (AHD), 45.1 dB (PPG) and 36.1 dB (bilinear).
 - Compared with LibRaw's AHD method, the average color of the example differs by less than 0.2 of 255 levels.
 - It takes 1.6 to 3 seconds from choosing a photo to the decoded picture.
+- One step of a slider takes about 17 ms, including the graphics card, in a window of 1300 × 850. 13 ms of that is JavaScript.
 - The graphics process uses about 1 GB. It does not grow when more photos are opened, because only one is kept.
 
 ## Consequences

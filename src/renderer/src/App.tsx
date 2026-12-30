@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AppInfo,
   OpenedFile,
@@ -7,7 +7,9 @@ import type {
   SaveError,
   SettingsState
 } from '../../shared/api'
+import type { WhitePoint } from '../../shared/color/temperature'
 import type { Edits } from '../../shared/edit/edits'
+import { formatNumber } from '../../shared/edit/numbers'
 import type { Label } from '../../shared/library/labels'
 import type { RatingChange } from '../../shared/library/rating'
 import type { Selection } from '../../shared/library/selection'
@@ -47,6 +49,7 @@ const FOLDER_ERRORS = {
   unreadable: 'It could not be read. Check that you have access to it.'
 }
 
+type Starts = Readonly<Record<string, number>>
 type Failure = { title: string; message: string }
 
 /**
@@ -57,6 +60,8 @@ type Question = { kind: 'discard'; proceed: () => void } | { kind: 'outside' }
 
 export function App() {
   const [info, setInfo] = useState<AppInfo>()
+  /** The light that the camera assumed. It is known when the photo is decoded. */
+  const [light, setLight] = useState<{ fileId: string; edits: Edits; starts: Starts }>()
   const [file, setFile] = useState<OpenedFile>()
   const [failure, setFailure] = useState<Failure>()
   const [isOpening, setIsOpening] = useState(false)
@@ -77,6 +82,7 @@ export function App() {
 
   const settings = file?.settings.status === 'found' ? file.settings.settings : NO_SETTINGS
   const canEdit = file !== undefined && isEditable(file)
+  const asShot = light?.fileId === file?.id ? light : undefined
   const {
     actions,
     current,
@@ -91,10 +97,25 @@ export function App() {
     undo,
     redo,
     clear
-  } = useEdits(settings)
+  } = useEdits(settings, asShot?.edits)
   const panels = useMemo(
-    () => (canEdit || settings.length > 0 ? buildPanels(current, canEdit) : []),
-    [canEdit, settings, current]
+    () => (canEdit || settings.length > 0 ? buildPanels(current, canEdit, asShot?.starts) : []),
+    [canEdit, settings, current, asShot]
+  )
+
+  const fileId = file?.id
+  const onDecoded = useCallback(
+    ({ temperature, tint }: WhitePoint) => {
+      if (fileId === undefined) return
+      // Camera Raw rounds them in the same way.
+      const starts = { Temperature: Math.round(temperature / 50) * 50, Tint: Math.round(tint) }
+      const edits = {
+        Temperature: String(starts.Temperature),
+        Tint: formatNumber(starts.Tint, { min: -150, max: 150 })
+      }
+      setLight({ fileId, starts, edits })
+    },
+    [fileId]
   )
 
   useEffect(() => {
@@ -445,7 +466,15 @@ export function App() {
         photoList('grid')
       ) : file ? (
         <div className="workspace">
-          {file.photo && <PhotoView key={file.id} file={file} photo={file.photo} />}
+          {file.photo && (
+            <PhotoView
+              key={file.id}
+              file={file}
+              photo={file.photo}
+              settings={current}
+              onDecoded={onDecoded}
+            />
+          )}
           <div className={file.photo ? 'content sidebar' : 'content'}>
             {file.photo && <InfoPanel fileName={file.fileName} photo={file.photo} />}
             <SettingsNotice file={file} />
@@ -457,6 +486,7 @@ export function App() {
                   actions={canEdit ? actions : undefined}
                   changed={changed}
                   edits={edits}
+                  showIgnored={asShot !== undefined}
                 />
               ))}
             </div>

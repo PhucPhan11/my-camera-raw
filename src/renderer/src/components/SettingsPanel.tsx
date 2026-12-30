@@ -7,7 +7,8 @@ export function SettingsPanel({
   panel,
   actions,
   changed,
-  edits
+  edits,
+  showIgnored
 }: {
   panel: Panel
   /** Missing if the settings cannot be changed. */
@@ -16,6 +17,8 @@ export function SettingsPanel({
   changed: Edits
   /** The part of `changed` that can be reset. */
   edits: Edits
+  /** Whether to mark settings that do not change the picture. */
+  showIgnored: boolean
 }) {
   return (
     <details className="panel" open>
@@ -33,6 +36,7 @@ export function SettingsPanel({
                 actions={actions}
                 isChanged={Object.hasOwn(changed, row.name)}
                 canReset={Object.hasOwn(edits, row.name)}
+                showIgnored={showIgnored}
               />
             ))}
           </dl>

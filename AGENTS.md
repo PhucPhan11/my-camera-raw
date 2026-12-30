@@ -1,6 +1,6 @@
 # Guide for AI coding tools
 
-My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It decodes RAW photos and shows them with the look they have before any edits. Changed settings do not affect the picture yet.
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It decodes RAW photos, and the basic settings and the tone curve change the picture. Other settings are only shown and saved.
 
 This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
 
@@ -26,7 +26,7 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 
 Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
 
-A RAW photo is then decoded: `render/useRendering.ts` in the page gets the file with `getRaw`, `render/decode.worker.ts` unpacks the sensor data with LibRaw, and `render/renderer.ts` turns it into a picture on the graphics card with the programs in `render/shaders.ts`. Until then, or if it fails, the preview of the camera is shown. See `docs/decisions/rendering.md`.
+A RAW photo is then decoded: `render/useRendering.ts` in the page gets the file with `getRaw`, `render/decode.worker.ts` unpacks the sensor data with LibRaw, and `render/renderer.ts` turns it into a picture on the graphics card with the programs in `render/shaders.ts`. `src/shared/color/look.ts` reads the settings for it. Until then, or if it fails, the preview of the camera is shown. See `docs/decisions/rendering.md`.
 
 `src/shared/photo/info.ts` reads the values of the "Photo Info" panel. RAW photos keep their settings in a sidecar with the same name. JPEG photos keep them inside the file.
 
@@ -75,7 +75,9 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 
 ## How to
 
-**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". Give it a `range` to make it a slider, or mark it `optional` to hide it when missing. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
+**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". If it changes the picture, add it to `PREVIEWED` there too, otherwise it is marked. Give it a `range` to make it a slider, or mark it `optional` to hide it when missing. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
+
+**Let a setting change the picture:** read it in `lookOf`, use it in `prepareDevelop` or `developPixel`, do the same in `DEVELOP` in `shaders.ts`, and add it to `PREVIEWED` and to `SETTINGS` in `tests/e2e/render.test.ts`, which compares both calculations. See `docs/decisions/rendering.md`.
 
 **Add an IPC call:**
 

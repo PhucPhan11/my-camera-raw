@@ -40,8 +40,22 @@ export function resetEdit(edits: Edits, name: string): Edits {
 }
 
 /** Adds the changes that follow from other ones, so that the settings fit together. */
-export function completeEdits(settings: readonly Setting[], edits: Edits): Edits {
+export function completeEdits(
+  settings: readonly Setting[],
+  edits: Edits,
+  /** The white balance of the camera, if it is known. */
+  asShot: Edits = {}
+): Edits {
   const complete: Record<string, EditValue> = { ...edits }
+  // One without the other says nothing about the light. The picture uses the value of the camera
+  // for the missing one, so the file has to say so too.
+  if (Object.keys(asShot).some((name) => name in edits)) {
+    for (const [name, value] of Object.entries(asShot)) {
+      if (!(name in edits) && !settings.some((setting) => setting.name === name)) {
+        complete[name] = value
+      }
+    }
+  }
   for (const preset of PRESET_NAMES) {
     const isCustom = settings.some(({ name, raw }) => name === preset.name && raw === 'Custom')
     if (!isCustom && preset.settings.some((name) => name in edits)) complete[preset.name] = 'Custom'

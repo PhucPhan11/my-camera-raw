@@ -1,18 +1,42 @@
 import type { Develop } from '../../../shared/color/develop'
 import { TONE_STEPS } from '../../../shared/color/develop'
-import type { Matrix } from '../../../shared/color/matrix'
+import type { Matrix, Vector } from '../../../shared/color/matrix'
 import { convert, PRO_PHOTO, SRGB } from '../../../shared/color/spaces'
 import { swapsSides, toStored, type Orientation } from '../../../shared/photo/orientation'
 import type { PixelSize } from '../../../shared/photo/read'
 import type { Crop } from '../../../shared/photo/sensor'
 import type { SensorData } from './sensor-data'
-import { COLORS, DEVELOP, GREEN, VERTEX, VIEW } from './shaders'
+import { BLUR, BRIGHTNESS, COLORS, DEVELOP, GREEN, GUIDE, VERTEX, VIEW } from './shaders'
 
 /** The part of the upright photo to draw, in pixels of the photo, and the size to draw it in. */
 export interface View {
   region: Crop
   size: PixelSize
 }
+
+interface Place {
+  x: number
+  y: number
+}
+
+const FRAGMENTS = {
+  green: GREEN,
+  colors: COLORS,
+  view: VIEW,
+  brightness: BRIGHTNESS,
+  blur: BLUR,
+  guide: GUIDE,
+  develop: DEVELOP
+}
+
+/** The rows of the texture with the curves. */
+const CURVES = ['all', 'red', 'green', 'blue'] as const
+const SLIDERS = ['exposure', 'highlights', 'shadows', 'vibrance', 'saturation'] as const
+
+/** The longer side of the image that is used to find the brightness around each pixel. */
+const GUIDE_SIZE = 1024
+/** How far around, as a part of the longer side. */
+const GUIDE_RADIUS = 0.025
 
 /**
  * Turns sensor data into a picture on the graphics card. There is one for the whole app, which
@@ -21,11 +45,16 @@ export interface View {
  * Changing a setting only repeats the last step, `draw`. See docs/decisions/rendering.md.
  */
 export class Renderer {
-  private readonly programs: Readonly<Record<'green' | 'colors' | 'view' | 'develop', Program>>
+  private readonly programs: Readonly<Record<keyof typeof FRAGMENTS, Program>>
   private readonly toneTexture: WebGLTexture
-  private photo?: { texture: WebGLTexture; crop: Crop; orientation: Orientation }
+  private photo?: Readonly<{
+    texture: WebGLTexture
+    /** The brightness around each place. It does not depend on the settings. */
+    guide: WebGLTexture
+    crop: Crop
+    orientation: Orientation
+  }>
   private view?: { texture: WebGLTexture; key: string }
-  private lastTone?: Float32Array
 
   /** @throws {Error} if the graphics card cannot do what is needed. */
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -39,13 +68,17 @@ export class Renderer {
     this.gl = gl
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     gl.bindVertexArray(gl.createVertexArray())
+    const program = (name: keyof typeof FRAGMENTS) => new Program(gl, FRAGMENTS[name])
     this.programs = {
-      green: new Program(gl, GREEN),
-      colors: new Program(gl, COLORS),
-      view: new Program(gl, VIEW),
-      develop: new Program(gl, DEVELOP)
+      green: program('green'),
+      colors: program('colors'),
+      view: program('view'),
+      brightness: program('brightness'),
+      blur: program('blur'),
+      guide: program('guide'),
+      develop: program('develop')
     }
-    this.toneTexture = this.createTexture(gl.R32F, { width: TONE_STEPS, height: 1 })
+    this.toneTexture = this.createTexture(gl.R32F, { width: TONE_STEPS, height: CURVES.length })
   }
 
   private readonly gl: WebGL2RenderingContext
@@ -55,7 +88,7 @@ export class Renderer {
   }
 
   /** Finds the missing colors of all pixels. This takes a moment, and is done once per photo. */
-  load(sensor: SensorData, orientation: Orientation): void {
+  load(sensor: SensorData, orientation: Orientation, toLuma: Vector): void {
     this.unload()
     const { gl } = this
     const { width, height, pattern, black, white } = sensor
@@ -94,7 +127,8 @@ export class Renderer {
       set.numbers('gain', gain)
     })
     gl.deleteTexture(green)
-    this.photo = { texture, crop: sensor.crop, orientation }
+    const guide = this.createGuide(texture, sensor.crop, toLuma)
+    this.photo = { texture, guide, crop: sensor.crop, orientation }
     if (gl.getError() !== gl.NO_ERROR) {
       this.unload()
       throw new Error('The graphics card could not load the photo')
@@ -104,6 +138,7 @@ export class Renderer {
   /** Gives the memory back. The canvas keeps the last picture. */
   unload(): void {
     this.gl.deleteTexture(this.photo?.texture ?? null)
+    this.gl.deleteTexture(this.photo?.guide ?? null)
     this.gl.deleteTexture(this.view?.texture ?? null)
     this.photo = undefined
     this.view = undefined
@@ -114,10 +149,16 @@ export class Renderer {
     const { gl, canvas } = this
     const { size } = view
     const texture = this.prepareView(view)
-    if (this.lastTone !== develop.tone) {
-      gl.bindTexture(gl.TEXTURE_2D, this.toneTexture)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TONE_STEPS, 1, gl.RED, gl.FLOAT, develop.tone)
-      this.lastTone = develop.tone
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, this.toneTexture)
+    CURVES.forEach((name, row) => {
+      const table = develop.tone[name]
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, TONE_STEPS, 1, gl.RED, gl.FLOAT, table)
+    })
+    const { crop, guide } = this.photo
+    const place = (x: number, y: number) => {
+      const { x: across, y: along } = this.placeOf(view, x, y)
+      return { x: (across - crop.x) / crop.width, y: (along - crop.y) / crop.height }
     }
     if (canvas.width !== size.width) canvas.width = size.width
     if (canvas.height !== size.height) canvas.height = size.height
@@ -127,41 +168,89 @@ export class Renderer {
     this.run('develop', null, size, (set) => {
       set.texture('view', texture)
       set.texture('tone', this.toneTexture)
+      set.texture('guide', guide)
+      set.place(place)
       set.matrix('toProPhoto', develop.toProPhoto)
+      set.numbers('toLuma', develop.toLuma)
+      for (const name of SLIDERS) set.numbers(name, [develop[name]])
       set.matrix('toScreen', convert(PRO_PHOTO, SRGB))
     })
   }
 
   /** The visible part of the photo in its final size. It stays the same while settings change. */
-  private prepareView({ region, size }: View): WebGLTexture {
+  private prepareView(view: View): WebGLTexture {
     if (!this.photo) throw new Error('No photo')
-    const key = JSON.stringify([region, size])
+    const { size } = view
+    const key = JSON.stringify(view)
     if (this.view?.key === key) return this.view.texture
     const { gl } = this
     gl.deleteTexture(this.view?.texture ?? null)
 
-    const { crop, orientation, texture: photo } = this.photo
-    const place = (x: number, y: number) => {
-      const at = {
-        x: region.x + (x * region.width) / size.width,
-        y: region.y + (y * region.height) / size.height
-      }
-      const stored = toStored(orientation, crop, at)
-      return { x: stored.x + crop.x, y: stored.y + crop.y }
-    }
-    const origin = place(0, 0)
-    const way = ({ x, y }: { x: number; y: number }) => [x - origin.x, y - origin.y] as const
+    const { crop, texture: photo } = this.photo
     const texture = this.createTexture(gl.RGBA16F, size)
     this.run('view', texture, size, (set) => {
       set.texture('photo', photo)
-      set.numbers('origin', [origin.x, origin.y])
-      set.numbers('right', way(place(1, 0)))
-      set.numbers('down', way(place(0, 1)))
-      const last = [crop.x + crop.width - 1, crop.y + crop.height - 1] as const
-      set.integers('bounds', [crop.x, crop.y, ...last])
+      set.place((x, y) => this.placeOf(view, x, y))
+      set.integers('bounds', boundsOf(crop))
     })
     this.view = { texture, key }
     return texture
+  }
+
+  /** Where a place in a view is in the sensor data. */
+  private placeOf({ region, size }: View, x: number, y: number): Place {
+    if (!this.photo) throw new Error('No photo')
+    const { crop, orientation } = this.photo
+    const stored = toStored(orientation, crop, {
+      x: region.x + (x * region.width) / size.width,
+      y: region.y + (y * region.height) / size.height
+    })
+    return { x: stored.x + crop.x, y: stored.y + crop.y }
+  }
+
+  /** A small image is enough, because the brightness around a pixel changes slowly. */
+  private createGuide(photo: WebGLTexture, crop: Crop, toLuma: Vector): WebGLTexture {
+    const { gl } = this
+    const scale = Math.min(1, GUIDE_SIZE / Math.max(crop.width, crop.height))
+    const size = {
+      width: Math.max(1, Math.round(crop.width * scale)),
+      height: Math.max(1, Math.round(crop.height * scale))
+    }
+    const small = this.createTexture(gl.RGBA16F, size)
+    this.run('view', small, size, (set) => {
+      set.texture('photo', photo)
+      set.place((x, y) => ({
+        x: crop.x + (x * crop.width) / size.width,
+        y: crop.y + (y * crop.height) / size.height
+      }))
+      set.integers('bounds', boundsOf(crop))
+    })
+    // These need the full precision, because small differences between large numbers matter.
+    const spare = [this.createTexture(gl.RG32F, size), this.createTexture(gl.RG32F, size)] as const
+    const guide = this.createTexture(gl.RG16F, size)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+
+    const radius = Math.max(1, Math.round(Math.max(size.width, size.height) * GUIDE_RADIUS))
+    const blur = (source: WebGLTexture, target: WebGLTexture, direction: [number, number]) =>
+      this.run('blur', target, size, (set) => {
+        set.texture('source', source)
+        set.numbers('direction', direction)
+        set.numbers('radius', [radius])
+      })
+    this.run('brightness', spare[0], size, (set) => {
+      set.texture('photo', small)
+      set.numbers('toLuma', toLuma)
+    })
+    blur(spare[0], spare[1], [1, 0])
+    blur(spare[1], spare[0], [0, 1])
+    this.run('guide', spare[1], size, (set) => set.texture('source', spare[0]))
+    blur(spare[1], spare[0], [1, 0])
+    blur(spare[0], guide, [0, 1])
+    for (const texture of [small, ...spare]) gl.deleteTexture(texture)
+    return guide
   }
 
   private createTexture(format: GLenum, { width, height }: PixelSize): WebGLTexture {
@@ -234,12 +323,12 @@ class Program {
     const { gl } = this
     gl.activeTexture(gl.TEXTURE0 + this.textures)
     gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.uniform1i(this.place(name), this.textures++)
+    gl.uniform1i(this.locate(name), this.textures++)
   }
 
   numbers(name: string, values: readonly number[]): void {
     const { gl } = this
-    const place = this.place(name)
+    const place = this.locate(name)
     if (values.length === 1) gl.uniform1fv(place, values)
     else if (values.length === 2) gl.uniform2fv(place, values)
     else if (values.length === 3) gl.uniform3fv(place, values)
@@ -247,18 +336,33 @@ class Program {
   }
 
   integers(name: string, values: readonly number[]): void {
-    this.gl.uniform4iv(this.place(name), values)
+    this.gl.uniform4iv(this.locate(name), values)
+  }
+
+  /** Sets where the pixels of the result are in another image. The steps are the same everywhere. */
+  place(find: (x: number, y: number) => Place): void {
+    const [origin, right, down] = [find(0, 0), find(1, 0), find(0, 1)]
+    this.numbers('origin', [origin.x, origin.y])
+    this.numbers('right', [right.x - origin.x, right.y - origin.y])
+    this.numbers('down', [down.x - origin.x, down.y - origin.y])
   }
 
   matrix(name: string, matrix: Matrix): void {
     // Matrices here are lists of rows, and WebGL 2 can turn them into columns.
-    this.gl.uniformMatrix3fv(this.place(name), true, matrix.flat())
+    this.gl.uniformMatrix3fv(this.locate(name), true, matrix.flat())
   }
 
-  private place(name: string): WebGLUniformLocation | null {
+  private locate(name: string): WebGLUniformLocation | null {
     return this.gl.getUniformLocation(this.program, name)
   }
 }
+
+const boundsOf = (crop: Crop): number[] => [
+  crop.x,
+  crop.y,
+  crop.x + crop.width - 1,
+  crop.y + crop.height - 1
+]
 
 /** The size of the upright photo. */
 export const uprightSize = ({ width, height }: PixelSize, orientation: Orientation): PixelSize =>
