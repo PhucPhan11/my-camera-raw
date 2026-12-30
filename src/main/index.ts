@@ -22,6 +22,20 @@ function createWindow(): void {
     }
   })
 
+  // The page has changes that are not saved. Preventing this event closes the window anyway.
+  window.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'warning',
+      message: 'Discard your changes?',
+      detail: 'This file has changes that are not saved.',
+      buttons: ['Discard changes', 'Keep editing'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true
+    })
+    if (choice === 0) event.preventDefault()
+  })
+
   window.once('ready-to-show', () => window.show())
 
   const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']

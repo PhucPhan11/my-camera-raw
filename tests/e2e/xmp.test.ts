@@ -8,7 +8,7 @@ import {
   type ElectronApplication,
   type Page
 } from '@playwright/test'
-import { openFile } from '../support/app'
+import { expectSetting, openFile } from '../support/app'
 
 const EXAMPLE = resolve('example/PP_06598.xmp')
 
@@ -71,11 +71,12 @@ test('shows the settings of the example in their panels', async () => {
     ['Other', 'HasCrop', 'False']
   ]
   for (const [title, name, text] of expected) {
-    await expect(panel(title).locator(`[data-setting="${name}"] dd`)).toHaveText(text)
+    await expect(panel(title).locator(`[data-setting="${name}"]`)).toBeVisible()
+    await expectSetting(page, name, text)
   }
 
-  await expect(page.locator('[data-setting] .value')).toHaveCount(86)
-  await expect(page.getByRole('img', { name: 'Tone curve' }).locator('circle')).toHaveCount(2)
+  await expect(page.locator('[data-setting][data-set]')).toHaveCount(86)
+  await expect(page.getByRole('group', { name: 'Points' }).getByRole('slider')).toHaveCount(2)
   const sidewaysOverflow = await page
     .locator('.content')
     .evaluate((element) => element.scrollWidth - element.clientWidth)
@@ -85,7 +86,8 @@ test('shows the settings of the example in their panels', async () => {
 
 test('shows masks and other newer settings as readable entries', async () => {
   await openXmp(resolve('tests/fixtures/newer-settings.xmp'))
-  await expect(panel('HDR').locator('[data-setting="HDREditMode"] dd')).toHaveText('On')
+  await expect(panel('HDR').locator('[data-setting="HDREditMode"]')).toBeVisible()
+  await expectSetting(page, 'HDREditMode', 'On')
   const masks = panel('Masks and Retouching')
   await expect(masks.getByText('Sky', { exact: true })).toBeVisible()
   await expect(masks.getByText('Circular Gradient · On · Amount 1')).toBeVisible()
@@ -125,7 +127,7 @@ test('keeps the open file when the dialog is cancelled or the next file fails', 
 
   await openXmp(join(folder, 'missing.xmp'))
   await expect(page.getByRole('alert')).toContainText('could not be read')
-  await expect(page.locator('[data-setting="Tint"] dd')).toHaveText('+40')
+  await expectSetting(page, 'Tint', '+40')
 })
 
 test('shows nested data as XML text, never as page content', async () => {

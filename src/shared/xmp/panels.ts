@@ -3,8 +3,16 @@ import type { Setting } from './values'
 export interface Range {
   min: number
   max: number
-  /** Temperature spans a wide range, so its bar uses a logarithmic scale. */
+  /** Temperature spans a wide range, so its slider uses a logarithmic scale. */
   log?: boolean
+  /** Digits after the decimal point. None by default. */
+  decimals?: number
+  /** One step with the arrow keys. By default, the smallest one that `decimals` allows. */
+  step?: number
+  /** Whether positive numbers get a plus sign. By default, if the range includes negative ones. */
+  signed?: boolean
+  /** Where the slider starts when the setting is not set. By default at 0, or at `min`. */
+  start?: number
 }
 
 export interface SettingDefinition {
@@ -38,7 +46,9 @@ export interface Panel {
 
 const SIGNED: Range = { min: -100, max: 100 }
 const PERCENT: Range = { min: 0, max: 100 }
-const DOUBLE: Range = { min: 0, max: 200 }
+const DOUBLE: Range = { min: 0, max: 200, start: 100 }
+const HALF: Range = { ...PERCENT, start: 50 }
+const QUARTER: Range = { ...PERCENT, start: 25 }
 const DEGREES: Range = { min: 0, max: 360 }
 const ON_OFF = { '0': 'Off', '1': 'On' }
 
@@ -68,14 +78,20 @@ export const PANELS: readonly PanelDefinition[] = [
         title: 'White Balance',
         settings: [
           { name: 'WhiteBalance', label: 'White Balance' },
-          slider('Temperature', 'Temperature', { min: 2000, max: 50000, log: true }),
+          slider('Temperature', 'Temperature', {
+            min: 2000,
+            max: 50000,
+            log: true,
+            step: 50,
+            start: 5500
+          }),
           slider('Tint', 'Tint', { min: -150, max: 150 })
         ]
       },
       {
         title: 'Tone',
         settings: [
-          slider('Exposure2012', 'Exposure', { min: -5, max: 5 }),
+          slider('Exposure2012', 'Exposure', { min: -5, max: 5, decimals: 2, step: 0.05 }),
           slider('Contrast2012', 'Contrast', SIGNED),
           slider('Highlights2012', 'Highlights', SIGNED),
           slider('Shadows2012', 'Shadows', SIGNED),
@@ -131,9 +147,9 @@ export const PANELS: readonly PanelDefinition[] = [
           optional('ParametricLights', 'Lights', SIGNED),
           optional('ParametricDarks', 'Darks', SIGNED),
           optional('ParametricShadows', 'Shadows', SIGNED),
-          optional('ParametricShadowSplit', 'Shadow split', PERCENT),
-          optional('ParametricMidtoneSplit', 'Midtone split', PERCENT),
-          optional('ParametricHighlightSplit', 'Highlight split', PERCENT)
+          optional('ParametricShadowSplit', 'Shadow split', { min: 10, max: 70, start: 25 }),
+          optional('ParametricMidtoneSplit', 'Midtone split', { min: 20, max: 80, start: 50 }),
+          optional('ParametricHighlightSplit', 'Highlight split', { min: 30, max: 90, start: 75 })
         ]
       }
     ]
@@ -184,7 +200,7 @@ export const PANELS: readonly PanelDefinition[] = [
           slider('ColorGradeGlobalHue', 'Hue', DEGREES),
           slider('ColorGradeGlobalSat', 'Saturation', PERCENT),
           slider('ColorGradeGlobalLum', 'Luminance', SIGNED),
-          slider('ColorGradeBlending', 'Blending', PERCENT),
+          slider('ColorGradeBlending', 'Blending', HALF),
           slider('SplitToningBalance', 'Balance', SIGNED)
         ]
       }
@@ -197,8 +213,14 @@ export const PANELS: readonly PanelDefinition[] = [
         title: 'Sharpening',
         settings: [
           slider('Sharpness', 'Amount', { min: 0, max: 150 }),
-          slider('SharpenRadius', 'Radius', { min: 0.5, max: 3 }),
-          slider('SharpenDetail', 'Detail', PERCENT),
+          slider('SharpenRadius', 'Radius', {
+            min: 0.5,
+            max: 3,
+            decimals: 1,
+            signed: true,
+            start: 1
+          }),
+          slider('SharpenDetail', 'Detail', QUARTER),
           slider('SharpenEdgeMasking', 'Masking', PERCENT)
         ]
       },
@@ -206,11 +228,11 @@ export const PANELS: readonly PanelDefinition[] = [
         title: 'Noise Reduction',
         settings: [
           slider('LuminanceSmoothing', 'Luminance', PERCENT),
-          slider('LuminanceNoiseReductionDetail', 'Luminance detail', PERCENT),
+          slider('LuminanceNoiseReductionDetail', 'Luminance detail', HALF),
           slider('LuminanceNoiseReductionContrast', 'Luminance contrast', PERCENT),
           slider('ColorNoiseReduction', 'Color', PERCENT),
-          slider('ColorNoiseReductionDetail', 'Color detail', PERCENT),
-          slider('ColorNoiseReductionSmoothness', 'Color smoothness', PERCENT)
+          slider('ColorNoiseReductionDetail', 'Color detail', HALF),
+          slider('ColorNoiseReductionSmoothness', 'Color smoothness', HALF)
         ]
       }
     ]
@@ -234,7 +256,7 @@ export const PANELS: readonly PanelDefinition[] = [
         settings: [
           slider('LensManualDistortionAmount', 'Distortion', SIGNED),
           slider('VignetteAmount', 'Vignetting', SIGNED),
-          optional('VignetteMidpoint', 'Vignetting midpoint', PERCENT),
+          optional('VignetteMidpoint', 'Vignetting midpoint', HALF),
           slider('DefringePurpleAmount', 'Defringe purple', { min: 0, max: 20 }),
           slider('DefringeGreenAmount', 'Defringe green', { min: 0, max: 20 })
         ]
@@ -252,17 +274,17 @@ export const PANELS: readonly PanelDefinition[] = [
         title: 'Grain',
         settings: [
           slider('GrainAmount', 'Amount', PERCENT),
-          optional('GrainSize', 'Size', PERCENT),
-          optional('GrainFrequency', 'Roughness', PERCENT)
+          optional('GrainSize', 'Size', QUARTER),
+          optional('GrainFrequency', 'Roughness', HALF)
         ]
       },
       {
         title: 'Vignette',
         settings: [
           slider('PostCropVignetteAmount', 'Amount', SIGNED),
-          slider('PostCropVignetteMidpoint', 'Midpoint', PERCENT),
+          slider('PostCropVignetteMidpoint', 'Midpoint', HALF),
           slider('PostCropVignetteRoundness', 'Roundness', SIGNED),
-          slider('PostCropVignetteFeather', 'Feather', PERCENT),
+          slider('PostCropVignetteFeather', 'Feather', HALF),
           slider('PostCropVignetteHighlightContrast', 'Highlights', PERCENT),
           {
             name: 'PostCropVignetteStyle',
@@ -316,8 +338,11 @@ export const PANELS: readonly PanelDefinition[] = [
   }
 ]
 
-/** Arranges settings into panels. Every setting appears exactly once. Empty panels are left out. */
-export function buildPanels(settings: readonly Setting[]): Panel[] {
+/**
+ * Arranges settings into panels. Every setting appears exactly once, and empty panels are left out.
+ * If the settings can be edited, optional ones with a range are listed too, so they can be added.
+ */
+export function buildPanels(settings: readonly Setting[], canEdit = false): Panel[] {
   const remaining = new Map(settings.map((setting) => [setting.name, setting]))
 
   const panels: Panel[] = PANELS.map((panel) => ({
@@ -328,7 +353,9 @@ export function buildPanels(settings: readonly Setting[]): Panel[] {
         rows: group.settings.flatMap((definition): PanelRow[] => {
           const setting = remaining.get(definition.name)
           remaining.delete(definition.name)
-          return setting || !definition.optional ? [{ ...definition, setting }] : []
+          return setting || !definition.optional || (canEdit && definition.range)
+            ? [{ ...definition, setting }]
+            : []
         })
       }))
       .filter((group) => group.rows.length > 0)

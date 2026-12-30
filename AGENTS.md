@@ -1,6 +1,6 @@
 # Guide for AI coding tools
 
-My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG) or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, read-only. It does not decode RAW image data or save anything yet, so settings are not applied to the picture.
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG) or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed but not saved yet. It does not decode RAW image data, so changes do not affect the picture.
 
 This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
 
@@ -13,20 +13,22 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 
 ## Project layout
 
-| Path             | Contents                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------- |
-| `src/main`       | Electron main process: windows, the file dialog and reading files                     |
-| `src/preload`    | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs   |
-| `src/renderer`   | React interface. It has no access to Node or files                                    |
-| `src/shared`     | Types, the photo reader, the XMP parser and the panel table. Used by both sides       |
-| `tests/e2e`      | Playwright tests that drive the built app. Unit tests sit next to the code they cover |
-| `tests/support`  | Builds small photo files for tests                                                    |
-| `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                       |
-| `scripts`        | The checks and graph commands described below                                         |
+| Path             | Contents                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `src/main`       | Electron main process: windows, the file dialog and reading files                        |
+| `src/preload`    | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs      |
+| `src/renderer`   | React interface. It has no access to Node or files                                       |
+| `src/shared`     | Types, the photo reader, the XMP parser, the panel table and editing. Used by both sides |
+| `tests/e2e`      | Playwright tests that drive the built app. Unit tests sit next to the code they cover    |
+| `tests/support`  | Builds small photo files for tests                                                       |
+| `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                          |
+| `scripts`        | The checks and graph commands described below                                            |
 
 Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
 
 `src/shared/photo/info.ts` reads the values of the "Photo Info" panel. RAW photos keep their settings in a sidecar with the same name. JPEG photos keep them inside the file.
+
+Changes to settings live in `src/renderer/src/useEdits.ts`, which uses `src/shared/edit`: `edits.ts` keeps what differs from the file, `history.ts` does undo and redo, and `numbers.ts` writes numbers in Adobe's style. The settings of JPEG photos cannot be changed, because the app does not write photo files.
 
 ### IPC calls
 
@@ -43,6 +45,7 @@ Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.t
 - Never show, log or pass on the coordinates of a photo. The app only says that a photo has a location.
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.
 - XMP values keep their original text in `raw`, so `+0.63` is shown as written.
+- One action, such as a whole drag, is one step to undo. `useEdits.ts` counts actions, so components only call `set` and `reset`.
 - A missing setting is shown as "Not set", never as `0`.
 - TypeScript stays at 6.0.x until typescript-eslint supports version 7.
 - This repository is public. Do not commit paths from your computer, or RAW photos that contain GPS data.
@@ -50,7 +53,7 @@ Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.t
 
 ## How to
 
-**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". Give it a `range` for a bar, or mark it `optional` to hide it when missing. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
+**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". Give it a `range` to make it a slider, or mark it `optional` to hide it when missing. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
 
 **Add an IPC call:**
 
@@ -64,6 +67,7 @@ Read the matching note in `docs/failures/` before working in one of these areas.
 
 - [RAW photos can contain GPS data](docs/failures/raw-photo-gps.md)
 - [Panels overflowed sideways](docs/failures/sideways-overflow.md)
+- [Hidden text added a second scrollbar](docs/failures/hidden-text-scrollbar.md)
 - [Electron missing or slow on first launch](docs/failures/electron-first-launch.md)
 - [The graph said it was current, but was not](docs/failures/graph-refresh-race.md)
 - [Stacked pull request merged into the wrong branch](docs/failures/stacked-pr-wrong-base.md)
