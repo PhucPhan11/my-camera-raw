@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction
+} from 'react'
 import {
   FIRST_NUMBER,
   findPatternProblem,
@@ -49,7 +57,7 @@ export function ExportDialog({
   options: ExportOptions
   onOptions: (options: ExportOptions) => void
   watermark: Watermark
-  onWatermark: (watermark: Watermark) => void
+  onWatermark: Dispatch<SetStateAction<Watermark>>
   /** Called when the options are final. */
   onStart: () => void
   onClose: () => void
@@ -59,7 +67,10 @@ export function ExportDialog({
   const { state, run, cancel } = useExport(targets, open)
   const isRunning = state.phase === 'running'
   const { logo } = watermark
-  const logos = useLogos(logo.id, (id) => onWatermark({ ...watermark, logo: { ...logo, id } }))
+  // Adding and removing take a moment, in which the other options can change.
+  const logos = useLogos(logo.id, (id) =>
+    onWatermark((now) => ({ ...now, logo: { ...now.logo, id } }))
+  )
   const { picture, isBroken } = logos
   const marker = useMemo(() => new Marker(watermark, picture), [watermark, picture])
   const problem =

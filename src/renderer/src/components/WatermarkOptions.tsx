@@ -67,7 +67,8 @@ export function WatermarkOptions({
           placeholder="© Your name"
           maxLength={MAX_TEXT_LENGTH}
           value={text.value}
-          onChange={(event) => changeText({ value: event.target.value })}
+          // Pasted text can contain tabs, which cannot be drawn.
+          onChange={(event) => changeText({ value: event.target.value.replace(/\p{Cc}/gu, ' ') })}
         />
         <input
           type="color"

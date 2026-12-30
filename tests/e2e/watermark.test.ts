@@ -282,7 +282,7 @@ test('keeps the logo when the original is deleted and the app starts again', asy
   await openDialog()
   const half = buildPng(20, 20, (x) => (x < 10 ? ORANGE : [0, 0, 0, 0]))
   await addLogo(half, { size: 50, opacity: 55, position: 'top left' })
-  await addText('© Ann', { position: 'top center' })
+  await addText('©\tAnn', { position: 'top center' })
   await mark('Text').getByLabel('Color of the text').fill('#3366ff')
   // Closing the dialog is enough to remember them.
   await dialog().getByRole('button', { name: 'Cancel' }).click()
