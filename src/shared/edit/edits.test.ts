@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PANELS } from '../xmp/panels'
 import { convertList, convertText, type Setting } from '../xmp/values'
-import { applyEdits, completeEdits, resetEdit, setEdit, type Edits } from './edits'
+import { applyEdits, changesBetween, completeEdits, resetEdit, setEdit, type Edits } from './edits'
 import { change, EMPTY_HISTORY, redo, undo, type History } from './history'
 
 const text = (name: string, raw: string): Setting => ({ name, raw, value: convertText(raw) })
@@ -53,6 +53,24 @@ describe('edits', () => {
   it('is not confused by names that every object has', () => {
     const settings = [text('constructor', '1'), text('toString', 'x')]
     expect(applyEdits(settings, { Tint: '0' })).toEqual([...settings, text('Tint', '0')])
+  })
+})
+
+describe('changesBetween', () => {
+  it('lists only what is not saved yet', () => {
+    expect(changesBetween(SETTINGS, {}, { Tint: '0' })).toEqual({ Tint: '0' })
+    expect(changesBetween(SETTINGS, { Tint: '0' }, { Tint: '0', Dehaze: '+1' })).toEqual({
+      Dehaze: '+1'
+    })
+  })
+
+  it('restores what was saved and then undone, exactly as it was', () => {
+    const saved = { Exposure2012: '+2.00', Dehaze: '+1', ToneCurvePV2012: ['0, 9', '255, 255'] }
+    expect(changesBetween(SETTINGS, saved, {})).toEqual({
+      Exposure2012: '0.5',
+      Dehaze: null,
+      ToneCurvePV2012: ['0, 0', '255, 255']
+    })
   })
 })
 

@@ -1,3 +1,4 @@
+import type { PropertyChange } from '../xmp/write'
 import { convertList, convertText, type Setting } from '../xmp/values'
 
 /** New text for a setting, or new items for a list such as the points of a curve. */
@@ -7,7 +8,7 @@ export type EditValue = string | readonly string[]
 export type Edits = Readonly<Record<string, EditValue>>
 
 /** Camera Raw calls these "Custom" as soon as one of the settings they stand for is changed. */
-const PRESET_NAMES = [
+export const PRESET_NAMES = [
   { name: 'WhiteBalance', settings: ['Temperature', 'Tint'] },
   {
     name: 'ToneCurveName2012',
@@ -60,6 +61,33 @@ export function applyEdits(settings: readonly Setting[], edits: Edits): Setting[
     }),
     ...added.map((name) => toSetting(name, edits[name] ?? ''))
   ]
+}
+
+/**
+ * What to write to a file that already has the edits `saved`, so that it has `current` instead.
+ * An edit that was saved and then undone gets its old value back, or `null` if it had none.
+ */
+export function changesBetween(
+  settings: readonly Setting[],
+  saved: Edits,
+  current: Edits
+): Record<string, PropertyChange> {
+  const changes: Record<string, PropertyChange> = {}
+  for (const name of new Set([...Object.keys(saved), ...Object.keys(current)])) {
+    const value = current[name] ?? originalValue(settings, name)
+    const before = saved[name]
+    if (before === undefined || value === null || toRaw(before) !== toRaw(value)) {
+      changes[name] = value
+    }
+  }
+  return changes
+}
+
+function originalValue(settings: readonly Setting[], name: string): EditValue | null {
+  const setting = settings.find((candidate) => candidate.name === name)
+  if (!setting) return null
+  const isList = setting.value.kind === 'curve' || setting.value.kind === 'list'
+  return isList ? setting.raw.split('; ') : setting.raw
 }
 
 export function sameEdits(a: Edits, b: Edits): boolean {

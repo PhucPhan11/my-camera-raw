@@ -83,9 +83,14 @@ button {
   margin-left: auto;
 }
 
-.edited {
+.edited,
+.saved {
   flex: none;
   color: var(--accent);
+}
+
+.saved {
+  color: var(--muted);
 }
 
 button:hover:enabled {

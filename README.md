@@ -2,7 +2,9 @@
 
 A desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React.
 
-It is at an early stage. For now it opens ARW and JPEG photos, and shows the preview stored in the file beside its photo info and Camera Raw settings. You can change the settings with undo and redo, but not save them yet, and they do not change the picture. To try it, choose **Open…** and pick `example/PP_06598.ARW`, or `example/PP_06598.xmp` if you did not download the photo.
+It is at an early stage. For now it opens ARW and JPEG photos, and shows the preview stored in the file beside its photo info and Camera Raw settings. You can change the settings, with undo and redo, and save them to the `.xmp` file beside the photo. They do not change the picture yet.
+
+The app never writes to photo files. The first time it saves an existing `.xmp` file, it keeps the original as `.xmp.bak`. It cannot save the settings of JPEG photos, because those are inside the photo. To try it, choose **Open…** and pick `example/PP_06598.ARW`, or `example/PP_06598.xmp` if you did not download the photo.
 
 ## Requirements
 
