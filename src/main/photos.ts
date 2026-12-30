@@ -8,9 +8,11 @@ import type {
   OpenFolderResult,
   OpenResult,
   PhotoSummary,
+  RatingResult,
   SaveResult,
   SettingsState
 } from '../shared/api'
+import type { RatingChange } from '../shared/library/rating'
 import type { PhotoInfo } from '../shared/photo/info'
 import type { Orientation } from '../shared/photo/orientation'
 import { readPhoto, type ByteRange, type Photo } from '../shared/photo/read'
@@ -28,13 +30,15 @@ import {
 /** Larger previews than this are not from a real photo. */
 const MAX_PREVIEW_BYTES = 200 * 1024 * 1024
 
-export const PHOTO_EXTENSIONS = ['arw', 'jpg', 'jpeg']
+const RAW_EXTENSIONS = ['arw']
+
+export const PHOTO_EXTENSIONS = [...RAW_EXTENSIONS, 'jpg', 'jpeg']
 
 /** JPEG photos are their own preview. Above this size, their embedded thumbnail is used. */
 const MAX_THUMBNAIL_SOURCE_BYTES = 6 * 1024 * 1024
 
-/** How many photos to read at the same time for `summaries`. */
-const PARALLEL_READS = 4
+/** How many photos of a folder to read or rate at the same time. */
+const PARALLEL_JOBS = 4
 
 interface Entry {
   path: string
@@ -105,19 +109,22 @@ export class Photos {
     return { jpeg: await readRange(entry.path, range), orientation }
   }
 
-  /** Reads what is needed to sort photos. Damaged ones have no details. */
-  async summaries(ids: readonly string[]): Promise<PhotoSummary[]> {
-    const summaries = ids.map((id): PhotoSummary => ({ id }))
-    const waiting = summaries.values()
-    const readNext = async () => {
-      for (const summary of waiting) {
-        const entry = this.entries.get(summary.id)
-        const photo = entry && (await photoOf(entry).catch(() => undefined))
-        summary.capturedAt = photo?.info.capturedAt
-      }
-    }
-    await Promise.all(Array.from({ length: PARALLEL_READS }, readNext))
-    return summaries
+  /** Reads what is needed to sort and filter photos. Damaged ones have no details. */
+  summaries(ids: readonly string[]): Promise<PhotoSummary[]> {
+    return inParallel(ids, async (id) => {
+      const entry = this.entries.get(id)
+      return entry ? summarize(id, entry) : { id }
+    })
+  }
+
+  /** Saves a rating or a label for several photos. */
+  rate(ids: readonly string[], change: RatingChange): Promise<RatingResult[]> {
+    return this.afterOtherSaves(() =>
+      inParallel([...new Set(ids)], async (id) => {
+        const error = await rateOne(this.entryOf(id), change)
+        return { summary: await summarize(id, this.entryOf(id)), error }
+      })
+    )
   }
 
   private entryOf(id: string): Entry {
@@ -175,8 +182,12 @@ export class Photos {
 
   /** Saves properties in the open XMP file, or in the sidecar of the open photo. */
   save(id: string, changes: XmpChanges, mergeOutsideChanges: boolean): Promise<SaveResult> {
-    // One after the other, so that two saves cannot overtake each other.
-    const save = this.lastSave.then(() => this.saveNow(id, changes, mergeOutsideChanges))
+    return this.afterOtherSaves(() => this.saveNow(id, changes, mergeOutsideChanges))
+  }
+
+  /** Saves one after the other, so that two of them cannot overtake each other. */
+  private afterOtherSaves<T>(run: () => Promise<T>): Promise<T> {
+    const save = this.lastSave.then(run)
     this.lastSave = save.catch(() => undefined)
     return save
   }
@@ -198,6 +209,64 @@ export class Photos {
     return { status: 'saved', settings: toState(result.file.result, basename(xmp.path)) }
   }
 }
+
+async function summarize(id: string, entry: Entry): Promise<PhotoSummary> {
+  const photo = await photoOf(entry).catch(() => undefined)
+  if (!photo) return { id }
+  const xmp = await readXmpOf(entry, photo).catch(() => undefined)
+  return {
+    id,
+    capturedAt: photo.info.capturedAt,
+    rating: xmp?.ok ? xmp.rating : undefined,
+    label: xmp?.ok ? xmp.label : undefined
+  }
+}
+
+async function readXmpOf({ path }: Entry, photo: Photo): Promise<SettingsResult | undefined> {
+  if (photo.format === 'raw') return (await readXmpFile(sidecarPath(path))).result
+  return photo.embeddedXmp && parseXmpBytes(await readRange(path, photo.embeddedXmp))
+}
+
+/** Returns what went wrong, if anything did. */
+async function rateOne(entry: Entry, change: RatingChange): Promise<RatingResult['error']> {
+  if (!isRaw(entry.path)) return 'jpeg'
+  const { rating } = change
+  const label = change.label?.trim() ?? change.label
+  const path = sidecarPath(entry.path)
+  // A rating does not depend on the rest of the file, so it is added to whatever is there now.
+  const { version, result } = await readXmpFile(path)
+  if (!result.ok && result.error !== 'missing') {
+    return result.error === 'unreadable' ? 'unreadable' : 'unsafe'
+  }
+  const now = result.ok ? result : undefined
+  const changes: Record<string, string | null> = {}
+  if (rating !== undefined && rating !== (now?.rating ?? 0)) changes['Rating'] = String(rating)
+  if (label !== undefined && label !== (now?.label ?? null)) changes['Label'] = label
+  if (Object.keys(changes).length === 0) return undefined
+
+  const saved = await saveXmpFile(
+    path,
+    { xmp: changes },
+    { expected: version, photoExtension: extensionOf(entry.path) }
+  )
+  if (saved.status !== 'saved') return saved.status === 'failed' ? saved.error : saved.status
+  // The settings of an open photo are still the ones that the page knows.
+  if (entry.xmp?.version === version) entry.xmp.version = saved.file.version
+  return undefined
+}
+
+/** Runs a few jobs at a time, and returns the results in the order of the items. */
+async function inParallel<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = []
+  const waiting = items.entries()
+  const work = async () => {
+    for (const [index, item] of waiting) results[index] = await run(item)
+  }
+  await Promise.all(Array.from({ length: PARALLEL_JOBS }, work))
+  return results
+}
+
+const isRaw = (path: string): boolean => RAW_EXTENSIONS.includes(extensionOf(path))
 
 /** Reads where things are in a photo, once. */
 async function photoOf(entry: Entry): Promise<Photo> {

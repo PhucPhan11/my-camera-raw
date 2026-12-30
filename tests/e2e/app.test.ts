@@ -43,13 +43,16 @@ test('keeps Node out of the page', async () => {
     process: false,
     api: [
       'getAppInfo',
+      'getLabels',
       'getPreview',
       'getSummaries',
       'getThumbnail',
       'openFile',
       'openFolder',
       'openPhoto',
-      'saveSettings'
+      'ratePhotos',
+      'saveSettings',
+      'setLabels'
     ]
   })
 })

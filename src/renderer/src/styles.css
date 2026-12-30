@@ -516,13 +516,82 @@ dialog h2 {
 .library-bar {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 16px;
+  flex-direction: column;
+  gap: 6px;
   padding: 6px 16px;
   color: var(--muted);
   background: var(--surface);
   border-top: 1px solid var(--border);
+}
+
+.library-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.stars {
+  white-space: nowrap;
+}
+
+.library-bar .star {
+  padding: 0 2px;
+  font-size: 18px;
+  line-height: 1;
+  color: #666;
+  background: none;
+  border: none;
+}
+
+.library-bar .star.on {
+  color: #f0c14b;
+}
+
+.cell-rating {
+  /* Keeps its height without a rating, so that rating a photo moves nothing. */
+  height: 14px;
+  font-size: 12px;
+  line-height: 14px;
+  color: #f0c14b;
+  text-align: center;
+}
+
+.label-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  background: #888;
+  border-radius: 50%;
+}
+
+.label-list {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.label-list li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+.label-list input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  font: inherit;
+  color: var(--text);
+  background: #1b1b1b;
+  border: 1px solid #555;
+  border-radius: 4px;
+}
+
+.dialog-buttons .first {
+  margin-right: auto;
 }
 
 .library-bar select {
@@ -564,7 +633,7 @@ dialog h2 {
 
 .photo-list.strip {
   flex: none;
-  height: 112px;
+  height: 126px;
   overflow: auto hidden;
   background: #161616;
   border-top: 1px solid var(--border);

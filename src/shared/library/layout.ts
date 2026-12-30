@@ -9,7 +9,7 @@ export interface ListLayout {
   total: PixelSize
 }
 
-const GRID_CELL = { minWidth: 180, height: 170 }
+const GRID_CELL = { minWidth: 180, height: 186 }
 const STRIP_CELL_WIDTH = 116
 
 export function layOut(kind: ListLayout['kind'], count: number, view: PixelSize): ListLayout {

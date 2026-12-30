@@ -8,8 +8,9 @@ import {
   type KeyboardEvent,
   type MouseEvent
 } from 'react'
-import type { ListedPhoto } from '../../../shared/api'
+import type { ListedPhoto, PhotoSummary } from '../../../shared/api'
 import { layOut, positionOf, visibleRange, type ListLayout } from '../../../shared/library/layout'
+import type { Label } from '../../../shared/library/labels'
 import type { Selection, SelectMode } from '../../../shared/library/selection'
 import { useThumbnail } from '../thumbnails'
 import { useSize } from '../useSize'
@@ -19,6 +20,8 @@ const NO_SIZE = { width: 0, height: 0 }
 interface Props {
   kind: ListLayout['kind']
   photos: readonly ListedPhoto[]
+  summaries: ReadonlyMap<string, PhotoSummary>
+  labels: readonly Label[]
   selection: Selection
   onSelect: (id: string, mode: SelectMode) => void
   onMove: (distance: number, extend: boolean) => void
@@ -28,7 +31,8 @@ interface Props {
 
 /** Photos as a grid or a filmstrip. Only the ones in view are in the page. */
 export function PhotoList(props: Props) {
-  const { kind, photos, selection, onSelect, onMove, onSelectAll, onOpen } = props
+  const { kind, photos, summaries, labels, selection, onSelect, onMove, onSelectAll, onOpen } =
+    props
   const list = useRef<HTMLDivElement>(null)
   const prefix = useId()
   const size = useSize(list)
@@ -108,6 +112,7 @@ export function PhotoList(props: Props) {
         {photos.slice(start, end).map((photo, offset) => {
           const index = start + offset
           const { x, y } = positionOf(index, layout)
+          const { rating = 0, label } = summaries.get(photo.id) ?? {}
           return (
             <div
               key={photo.id}
@@ -116,6 +121,7 @@ export function PhotoList(props: Props) {
               role="option"
               aria-selected={selection.selected.has(photo.id)}
               aria-label={photo.fileName}
+              aria-description={describe(rating, label)}
               aria-setsize={photos.length}
               aria-posinset={index + 1}
               style={{ ...layout.cell, left: x, top: y }}
@@ -123,7 +129,17 @@ export function PhotoList(props: Props) {
               onDoubleClick={onOpen}
             >
               <Thumbnail id={photo.id} />
-              <span className="cell-name">{photo.fileName}</span>
+              <span className="cell-name">
+                {label !== undefined && (
+                  <span
+                    className="label-dot"
+                    title={label}
+                    style={{ background: labels.find(({ name }) => name === label)?.color }}
+                  />
+                )}
+                {photo.fileName}
+              </span>
+              <span className="cell-rating">{rating < 0 ? 'Rejected' : '★'.repeat(rating)}</span>
             </div>
           )
         })}
@@ -140,6 +156,12 @@ function Thumbnail({ id }: { id: string }) {
       {url === null && <span>No preview</span>}
     </span>
   )
+}
+
+/** The same for screen readers, which do not see stars and colors. */
+function describe(rating: number, label: string | undefined): string {
+  const stars = rating < 0 ? 'rejected' : rating === 0 ? 'not rated' : `rating ${rating} of 5`
+  return label === undefined ? stars : `${stars}, label ${label}`
 }
 
 const modeOf = (event: MouseEvent): SelectMode =>

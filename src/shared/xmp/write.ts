@@ -258,8 +258,17 @@ export function checkOnlyChanged(before: string, after: string, changes: readonl
 
   const result = parseXmp(after)
   const settings = new Map(result.ok ? result.settings.map(({ name, raw }) => [name, raw]) : [])
+  const properties = new Map([
+    ['Rating', result.ok ? result.rating?.toString() : undefined],
+    ['Label', result.ok ? result.label : undefined]
+  ])
   for (const { namespace, name, value } of changes) {
-    if (namespace !== 'crs') continue
+    if (namespace === 'xmp') {
+      if (properties.has(name) && properties.get(name) !== (value ?? undefined)) {
+        throw new UnsafeChangeError(`${name} was not saved`)
+      }
+      continue
+    }
     const expected =
       value === null ? undefined : typeof value === 'string' ? value : value.join('; ')
     if (settings.get(name) !== expected) throw new UnsafeChangeError(`${name} was not saved`)

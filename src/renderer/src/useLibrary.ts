@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { ListedPhoto, PhotoSummary } from '../../shared/api'
+import type { ListedPhoto, PhotoSummary, RatingResult } from '../../shared/api'
+import { arrange, NO_FILTER, type Arrangement } from '../../shared/library/arrange'
+import { DEFAULT_LABELS, type Label } from '../../shared/library/labels'
 import {
   keepShown,
   move,
@@ -22,17 +24,27 @@ export interface Folder {
   photos: ListedPhoto[]
 }
 
+/** What decides which photos are shown. A change can take the active photo out of view. */
+export type ViewChange = Partial<Pick<Arrangement, 'filter' | 'hidden' | 'summaries'>>
+
+export type Library = ReturnType<typeof useLibrary>
+
 /** The photos of the open folder: which ones are shown, in which order, and which are selected. */
 export function useLibrary() {
   const [folder, setFolder] = useState<Folder>()
   const [summaries, setSummaries] = useState(NO_SUMMARIES)
   const [sort, setSort] = useState<SortOrder>('name')
+  const [filter, setFilter] = useState(NO_FILTER)
   /** Hidden for this session only. Nothing is written to a file. */
   const [hidden, setHidden] = useState(NONE)
+  const [labels, setLabels] = useState<readonly Label[]>(DEFAULT_LABELS)
   const [selection, setSelection] = useState(NO_SELECTION)
 
   const photos = folder?.photos ?? NO_PHOTOS
-  const isRead = summaries.size >= photos.length
+
+  useEffect(() => {
+    void window.api.getLabels().then(setLabels)
+  }, [])
 
   useEffect(() => {
     if (!folder) return
@@ -42,10 +54,8 @@ export function useLibrary() {
         const ids = folder.photos.slice(start, start + BATCH).map(({ id }) => id)
         const batch = await window.api.getSummaries(ids).catch(() => ids.map((id) => ({ id })))
         if (!isCurrent) return
-        setSummaries(
-          (before) =>
-            new Map([...before, ...batch.map((summary) => [summary.id, summary] as const)])
-        )
+        // A photo that was rated in the meantime already has newer values.
+        setSummaries((before) => withSummaries(before, batch, true))
       }
     }
     void readAll()
@@ -54,28 +64,31 @@ export function useLibrary() {
     }
   }, [folder])
 
-  // Sorting by time waits until all times are known, so that photos do not jump around.
-  const times = isRead ? summaries : NO_SUMMARIES
-  const sorted = useMemo(
-    () => sortPhotos(photos, sort === 'time' && times.size > 0 ? 'time' : 'name', times),
-    [photos, sort, times]
+  const arrangement = useMemo<Arrangement>(
+    () => ({ sort, filter, hidden, summaries, labelNames: labels.map(({ name }) => name) }),
+    [sort, filter, hidden, summaries, labels]
   )
-  const shown = useMemo(() => sorted.filter(({ id }) => !hidden.has(id)), [sorted, hidden])
+  const shown = useMemo(() => arrange(photos, arrangement), [photos, arrangement])
   const order = useMemo(() => shown.map(({ id }) => id), [shown])
 
   return {
     folder,
     shown,
+    summaries,
     selection,
     sort,
     setSort,
-    /** Photos whose capture time is still being read. */
-    unread: photos.length - Math.min(summaries.size, photos.length),
-    hiddenCount: hidden.size,
+    filter,
+    hidden,
+    labels,
+    setLabels,
+    /** Photos whose time, rating and label are still being read. */
+    unread: Math.max(0, photos.length - summaries.size),
     open: useCallback((next: Folder | undefined) => {
       setFolder(next)
       setSummaries(NO_SUMMARIES)
       setHidden(NONE)
+      setFilter(NO_FILTER)
       const first = next && sortPhotos(next.photos, 'name', NO_SUMMARIES)[0]
       setSelection(first ? select([first.id], NO_SELECTION, first.id, 'single') : NO_SELECTION)
       setSort('name')
@@ -85,13 +98,31 @@ export function useLibrary() {
       select(order, selection, id, mode),
     moved: (distance: number, extend: boolean) => move(order, selection, distance, extend),
     selectAll: () => setSelection(selectAll(order, selection)),
-    /** The selection after hiding the selected photos, with the photos to hide. */
-    hiding: (): { hidden: ReadonlySet<string>; selection: Selection } => {
-      const next = new Set([...hidden, ...selection.selected])
-      const after = order.filter((id) => !next.has(id))
-      return { hidden: next, selection: keepShown(order, after, selection) }
+    /** The selection that remains after a change to what is shown. */
+    selectionAfter: (change: ViewChange): Selection => {
+      const after = arrange(photos, { ...arrangement, ...change }).map(({ id }) => id)
+      const next = keepShown(order, after, selection)
+      return next.active === undefined ? move(after, next, 0, false) : next
     },
-    setHidden,
-    showHidden: () => setHidden(NONE)
+    apply: (change: ViewChange) => {
+      if (change.filter) setFilter(change.filter)
+      if (change.hidden) setHidden(change.hidden)
+      if (change.summaries) setSummaries(change.summaries)
+    },
+    withResults: (results: readonly RatingResult[]) =>
+      withSummaries(
+        summaries,
+        results.map(({ summary }) => summary)
+      )
   }
+}
+
+function withSummaries(
+  before: ReadonlyMap<string, PhotoSummary>,
+  added: readonly PhotoSummary[],
+  keepOld = false
+): ReadonlyMap<string, PhotoSummary> {
+  const next = new Map(before)
+  for (const summary of added) if (!keepOld || !next.has(summary.id)) next.set(summary.id, summary)
+  return next
 }

@@ -13,6 +13,10 @@ export interface XmpData {
   settings: Setting[]
   /** The description of the photo, `dc:description`. */
   caption?: string
+  /** Stars from 0 to 5, or -1 for a rejected photo. */
+  rating?: number
+  /** The name of the color label. */
+  label?: string
   /** Whether the document contains the place where the photo was taken. */
   hasLocation: boolean
 }
@@ -39,12 +43,14 @@ export function parseXmp(xml: string): ParseResult {
   const settings = new Map<string, Setting>()
   let caption: string | undefined
   let hasLocation = false
+  const xmp = new Map<string, string>()
   for (const rdf of document.getElementsByTagNameNS(NS.rdf, 'RDF')) {
     for (const description of childElements(rdf)) {
       if (!isRdf(description, 'Description')) continue
       for (const { namespaceURI, localName, value } of description.attributes) {
         if (namespaceURI === NS.exif && localName?.startsWith('GPSL')) hasLocation = true
         if (namespaceURI === NS.dc && localName === 'description') caption = value
+        if (namespaceURI === NS.xmp && localName) xmp.set(localName, value)
         if (namespaceURI === NS.crs && localName) {
           settings.set(localName, { name: localName, raw: value, value: convertText(value) })
         }
@@ -53,6 +59,7 @@ export function parseXmp(xml: string): ParseResult {
         const { namespaceURI, localName } = element
         if (namespaceURI === NS.exif && localName?.startsWith('GPSL')) hasLocation = true
         if (namespaceURI === NS.dc && localName === 'description') caption = readCaption(element)
+        if (namespaceURI === NS.xmp && localName) xmp.set(localName, element.textContent ?? '')
         if (element.namespaceURI === NS.crs && element.localName) {
           settings.set(element.localName, readElement(element.localName, element))
         }
@@ -64,8 +71,15 @@ export function parseXmp(xml: string): ParseResult {
     ok: true,
     settings: [...settings.values()],
     caption: caption?.trim() || undefined,
+    rating: toRating(xmp.get('Rating')),
+    label: xmp.get('Label')?.trim() || undefined,
     hasLocation
   }
+}
+
+function toRating(text: string | undefined): number | undefined {
+  const rating = Math.round(Number(text?.trim() || NaN))
+  return rating >= -1 && rating <= 5 ? rating : undefined
 }
 
 /** Captions can exist in several languages. The default one is marked, or else comes first. */

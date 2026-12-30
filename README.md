@@ -4,7 +4,9 @@ A desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeSc
 
 It is at an early stage. For now it opens ARW and JPEG photos, or a folder of them as a grid, and shows the preview stored in the file beside its photo info and Camera Raw settings. You can change the settings, with undo and redo, and save them to the `.xmp` file beside the photo. They do not change the picture yet.
 
-The app never writes to photo files. The first time it saves an existing `.xmp` file, it keeps the original as `.xmp.bak`. It cannot save the settings of JPEG photos, because those are inside the photo. To try it, choose **Open…** and pick `example/PP_06598.ARW`, or `example/PP_06598.xmp` if you did not download the photo.
+In a folder you can rate photos with the keys 1 to 5, label them with 6 to 9, and filter by both. Ratings and labels are saved at once, in the `.xmp` file.
+
+The app never writes to photo files. The first time it saves an existing `.xmp` file, it keeps the original as `.xmp.bak`. It cannot save the settings or ratings of JPEG photos, because those are inside the photo. To try it, choose **Open…** and pick `example/PP_06598.ARW`, or `example/PP_06598.xmp` if you did not download the photo.
 
 ## Requirements
 

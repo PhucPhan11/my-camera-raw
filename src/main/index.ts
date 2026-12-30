@@ -15,6 +15,9 @@ import {
   type SaveResult
 } from '../shared/api'
 import { isSettingChanges } from '../shared/edit/validate'
+import { isLabelList } from '../shared/library/labels'
+import { isRatingChange } from '../shared/library/rating'
+import { readLabels, writeLabels } from './labels'
 import { PHOTO_EXTENSIONS, Photos } from './photos'
 
 const photos = new Photos()
@@ -108,10 +111,26 @@ async function choosePath(
 
 ipcMain.handle(IPC.openPhoto, (_event, id: string) => photos.openById(id))
 
-ipcMain.handle(IPC.getSummaries, (_event, ids: unknown) => {
-  if (!Array.isArray(ids)) throw new Error('Not a list of IDs')
-  return photos.summaries(ids as string[])
+ipcMain.handle(IPC.getSummaries, (_event, ids: unknown) => photos.summaries(toIds(ids)))
+
+ipcMain.handle(IPC.ratePhotos, (_event, ids: unknown, change: unknown) => {
+  if (!isRatingChange(change)) throw new Error('Not a rating')
+  return photos.rate(toIds(ids), change)
 })
+
+const labelsPath = () => join(app.getPath('userData'), 'labels.json')
+
+ipcMain.handle(IPC.getLabels, () => readLabels(labelsPath()))
+
+ipcMain.handle(IPC.setLabels, (_event, labels: unknown) => {
+  if (!isLabelList(labels)) throw new Error('Not a list of labels')
+  return writeLabels(labelsPath(), labels)
+})
+
+function toIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) throw new Error('Not a list of IDs')
+  return ids as string[]
+}
 
 ipcMain.handle(IPC.getThumbnail, (_event, id: string) => photos.thumbnail(id))
 
