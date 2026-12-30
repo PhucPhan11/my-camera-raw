@@ -1,6 +1,6 @@
 # Guide for AI coding tools
 
-My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG) or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It does not decode RAW image data, so changes do not affect the picture.
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It does not decode RAW image data, so changes do not affect the picture.
 
 This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
 
@@ -32,10 +32,16 @@ Changes to settings live in `src/renderer/src/useEdits.ts`, which uses `src/shar
 
 Saving goes: `App.tsx` → `window.api.saveSettings()` → `src/main/photos.ts` → `src/main/xmp-file.ts` → `src/shared/xmp/write.ts`, which changes the text, and `src/main/replace-file.ts`, which swaps the file. See `docs/decisions/saving.md`.
 
+A folder is listed at once, and everything else about its photos is read later, a few at a time. `useLibrary.ts` keeps the order, selection and hidden photos with the functions in `src/shared/library`. `PhotoList.tsx` draws only the photos in view, and `thumbnail-cache.ts` makes their thumbnails. See `docs/decisions/folders.md`.
+
 ### IPC calls
 
 - `getAppInfo`: name and version of the app
 - `openFile`: shows the file dialog, then opens the chosen photo or sidecar
+- `openFolder`: shows the folder dialog, then lists the photos of the chosen folder
+- `openPhoto`: opens a photo of the open folder, by its ID
+- `getSummaries`: capture times of photos of the open folder, by their IDs
+- `getThumbnail`: a JPEG to make a thumbnail from, by the photo's ID
 - `getPreview`: the JPEG to show for an open photo, by its ID
 - `saveSettings`: writes changed settings to the open file or the photo's sidecar, by its ID
 

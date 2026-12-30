@@ -41,7 +41,16 @@ test('keeps Node out of the page', async () => {
   expect(reachable).toEqual({
     require: false,
     process: false,
-    api: ['getAppInfo', 'getPreview', 'openFile', 'saveSettings']
+    api: [
+      'getAppInfo',
+      'getPreview',
+      'getSummaries',
+      'getThumbnail',
+      'openFile',
+      'openFolder',
+      'openPhoto',
+      'saveSettings'
+    ]
   })
 })
 

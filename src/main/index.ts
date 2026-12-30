@@ -1,10 +1,27 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
-import { IPC, type AppInfo, type OpenResult, type SaveResult } from '../shared/api'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  type IpcMainInvokeEvent,
+  type OpenDialogOptions
+} from 'electron'
+import {
+  IPC,
+  type AppInfo,
+  type OpenFolderResult,
+  type OpenResult,
+  type SaveResult
+} from '../shared/api'
 import { isSettingChanges } from '../shared/edit/validate'
 import { PHOTO_EXTENSIONS, Photos } from './photos'
 
 const photos = new Photos()
+
+// Drawing the page with the graphics card took 1.4 GB of its memory after scrolling through 500
+// thumbnails, instead of 0.2 GB. See docs/decisions/folders.md before changing this.
+app.commandLine.appendSwitch('disable-gpu-rasterization')
 
 function createWindow(): void {
   const window = new BrowserWindow({
@@ -68,13 +85,35 @@ ipcMain.handle(IPC.openFile, async (event): Promise<OpenResult> => {
       { name: 'XMP sidecars', extensions: ['xmp'] }
     ]
   }
+  const path = await choosePath(event, options)
+  return path === undefined ? { status: 'cancelled' } : photos.open(path)
+})
+
+ipcMain.handle(IPC.openFolder, async (event): Promise<OpenFolderResult> => {
+  const path = await choosePath(event, { title: 'Open a folder', properties: ['openDirectory'] })
+  return path === undefined ? { status: 'cancelled' } : photos.openFolder(path)
+})
+
+/** Shows a system dialog. Paths stay in this process. */
+async function choosePath(
+  event: IpcMainInvokeEvent,
+  options: OpenDialogOptions
+): Promise<string | undefined> {
   const window = BrowserWindow.fromWebContents(event.sender)
   const { canceled, filePaths } = window
     ? await dialog.showOpenDialog(window, options)
     : await dialog.showOpenDialog(options)
-  const [path] = filePaths
-  return canceled || !path ? { status: 'cancelled' } : photos.open(path)
+  return canceled ? undefined : filePaths[0]
+}
+
+ipcMain.handle(IPC.openPhoto, (_event, id: string) => photos.openById(id))
+
+ipcMain.handle(IPC.getSummaries, (_event, ids: unknown) => {
+  if (!Array.isArray(ids)) throw new Error('Not a list of IDs')
+  return photos.summaries(ids as string[])
 })
+
+ipcMain.handle(IPC.getThumbnail, (_event, id: string) => photos.thumbnail(id))
 
 ipcMain.handle(IPC.getPreview, (_event, id: string) => photos.preview(id))
 

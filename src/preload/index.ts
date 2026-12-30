@@ -4,6 +4,10 @@ import { IPC, type Api } from '../shared/api'
 const api: Api = {
   getAppInfo: () => ipcRenderer.invoke(IPC.getAppInfo),
   openFile: () => ipcRenderer.invoke(IPC.openFile),
+  openFolder: () => ipcRenderer.invoke(IPC.openFolder),
+  openPhoto: (id) => ipcRenderer.invoke(IPC.openPhoto, id),
+  getSummaries: (ids) => ipcRenderer.invoke(IPC.getSummaries, ids),
+  getThumbnail: (id) => ipcRenderer.invoke(IPC.getThumbnail, id),
   getPreview: (id) => ipcRenderer.invoke(IPC.getPreview, id),
   saveSettings: (id, changes, mergeOutsideChanges) =>
     ipcRenderer.invoke(IPC.saveSettings, id, changes, mergeOutsideChanges)
