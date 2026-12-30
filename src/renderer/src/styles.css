@@ -512,3 +512,118 @@ dialog h2 {
   background: #453417;
   border-radius: 4px;
 }
+
+.library-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 6px 16px;
+  color: var(--muted);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.library-bar select {
+  padding: 3px 6px;
+  font: inherit;
+  color: var(--text);
+  background: #1b1b1b;
+  border: 1px solid #555;
+  border-radius: 4px;
+}
+
+.library-count {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.library-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.library-bar button {
+  padding: 3px 10px;
+}
+
+.photo-list {
+  /* Scrolling only has to redraw the list, not the page around it. */
+  contain: strict;
+  outline-offset: -2px;
+}
+
+.photo-list.grid {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.photo-list.strip {
+  flex: none;
+  height: 112px;
+  overflow: auto hidden;
+  background: #161616;
+  border-top: 1px solid var(--border);
+}
+
+.photo-list-space {
+  position: relative;
+}
+
+.cell {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  contain: strict;
+}
+
+.cell:hover {
+  background: rgb(255 255 255 / 5%);
+}
+
+.cell[aria-selected='true'] {
+  background: rgb(110 168 254 / 25%);
+}
+
+.cell.active {
+  border-color: var(--accent);
+}
+
+.thumbnail {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.thumbnail img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.cell-name {
+  overflow: hidden;
+  font-size: 12px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The buttons matter more than the name of the app when there is little room. */
+@media (width < 900px) {
+  .toolbar h1,
+  .version {
+    display: none;
+  }
+}

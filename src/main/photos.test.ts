@@ -71,7 +71,7 @@ describe('Photos', () => {
   it('opens a sidecar by itself', async () => {
     const file = await open('a.xmp')
     expect(file).toMatchObject({ kind: 'xmp', settings: { status: 'found' } })
-    await expect(photos.preview(file.id)).rejects.toThrow('not open')
+    await expect(photos.preview(file.id)).rejects.toThrow('not a photo')
   })
 
   it('takes the caption and a location from the sidecar as well', async () => {

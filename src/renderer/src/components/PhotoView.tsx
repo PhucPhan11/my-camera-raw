@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { OpenedFile, OpenedPhoto } from '../../../shared/api'
 import { ORIENTATION_TRANSFORMS, swapsSides } from '../../../shared/photo/orientation'
 import type { PixelSize } from '../../../shared/photo/read'
+import { useSize } from '../useSize'
 
 type Zoom = 'fit' | 'full'
 type Preview = { url: string } | { error: true }
@@ -129,19 +130,4 @@ function usePreview(id: string): Preview | undefined {
   }, [id])
 
   return preview
-}
-
-function useSize(element: { readonly current: HTMLElement | null }): PixelSize | undefined {
-  const [size, setSize] = useState<PixelSize>()
-
-  useEffect(() => {
-    if (!element.current) return
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height })
-    })
-    observer.observe(element.current)
-    return () => observer.disconnect()
-  }, [element])
-
-  return size
 }

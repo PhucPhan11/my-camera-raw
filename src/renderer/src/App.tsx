@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppInfo, OpenedFile, OpenError, SaveError, SettingsState } from '../../shared/api'
 import type { Edits } from '../../shared/edit/edits'
+import type { Selection } from '../../shared/library/selection'
 import { buildPanels } from '../../shared/xmp/panels'
 import type { Setting } from '../../shared/xmp/values'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { InfoPanel } from './components/InfoPanel'
+import { LibraryBar } from './components/LibraryBar'
+import { PhotoList } from './components/PhotoList'
 import { PhotoView } from './components/PhotoView'
 import { SettingsPanel } from './components/SettingsPanel'
 import { useEdits } from './useEdits'
+import { useLibrary } from './useLibrary'
 
 const ERROR_MESSAGES: Record<OpenError, string> = {
   'invalid-xml': 'It is not valid XML. The file may be damaged or incomplete.',
@@ -28,7 +32,18 @@ const SAVE_ERRORS: Record<SaveError, string> = {
 
 const NO_SETTINGS: Setting[] = []
 
+const FOLDER_ERRORS = {
+  'no-photos': 'It has no ARW or JPEG photos. Photos in folders inside it are not listed.',
+  unreadable: 'It could not be read. Check that you have access to it.'
+}
+
 type Failure = { title: string; message: string }
+
+/**
+ * `discard`: going on would lose changes. `proceed` does what the user asked for.
+ * `outside`: another program changed the file since it was opened.
+ */
+type Question = { kind: 'discard'; proceed: () => void } | { kind: 'outside' }
 
 export function App() {
   const [info, setInfo] = useState<AppInfo>()
@@ -37,8 +52,14 @@ export function App() {
   const [isOpening, setIsOpening] = useState(false)
 
   const [isSaving, setIsSaving] = useState(false)
-  /** `discard`: opening another file would lose changes. `outside`: another program saved. */
-  const [question, setQuestion] = useState<'discard' | 'outside'>()
+  const [question, setQuestion] = useState<Question>()
+  const [view, setView] = useState<'photo' | 'grid'>('photo')
+  const library = useLibrary()
+  const isGrid = view === 'grid' && library.folder !== undefined
+  /** Counts requests to open a photo, so that only the newest one is shown. */
+  const requests = useRef(0)
+  /** The open file, for work that ends after another file was opened. */
+  const openId = useRef<string>(undefined)
 
   const settings = file?.settings.status === 'found' ? file.settings.settings : NO_SETTINGS
   const canEdit = file !== undefined && isEditable(file)
@@ -74,35 +95,6 @@ export function App() {
     return () => window.removeEventListener('beforeunload', keepOpen)
   }, [hasChanges])
 
-  // The shortcut can run after a change that this render does not know yet.
-  const latestSave = useRef(save)
-  useEffect(() => {
-    latestSave.current = save
-  })
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || question) return
-      const field = event.target instanceof HTMLInputElement ? event.target : undefined
-      const isTyping = field !== undefined && 'draft' in field.dataset
-      const key = event.key.toLowerCase()
-      if (key === 's') {
-        // Leaving a field applies what was typed there.
-        if (isTyping) {
-          field.blur()
-          field.focus()
-        }
-        setTimeout(() => void latestSave.current())
-      } else if (isTyping) return
-      else if (key === 'y' || (key === 'z' && event.shiftKey)) redo()
-      else if (key === 'z') undo()
-      else return
-      event.preventDefault()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [question, undo, redo])
-
   /** Returns whether everything is saved now. */
   async function save(mergeOutsideChanges = false): Promise<boolean> {
     if (!file || !hasChanges || isSaving) return !hasChanges
@@ -110,8 +102,9 @@ export function App() {
     setIsSaving(true)
     try {
       const result = await window.api.saveSettings(file.id, unsaved(), mergeOutsideChanges)
+      if (openId.current !== file.id) return false
       if (result.status === 'changed-outside') {
-        setQuestion('outside')
+        setQuestion({ kind: 'outside' })
         return false
       }
       if (result.status === 'failed') {
@@ -139,32 +132,155 @@ export function App() {
     }
   }
 
-  async function saveAndOpen() {
-    if (await save()) await openFile()
+  /** Runs something that closes the open file. Asks first if that would lose changes. */
+  function leaveFile(proceed: () => void) {
+    if (hasChanges) setQuestion({ kind: 'discard', proceed })
+    else proceed()
   }
 
-  async function openFile() {
+  async function saveAndProceed(proceed: () => void) {
+    if (await save()) proceed()
+  }
+
+  function show(next: OpenedFile | undefined) {
+    openId.current = next?.id
+    setFile(next)
+    clear()
+  }
+
+  /** Runs one of the system dialogs, and reports anything unexpected. */
+  async function runDialog(open: () => Promise<Failure | undefined>) {
     setQuestion(undefined)
     setIsOpening(true)
     try {
-      const result = await window.api.openFile()
-      if (result.status === 'cancelled') return
-      if (result.status === 'opened') {
-        setFile(result.file)
-        clear()
-        setFailure(undefined)
-      } else {
-        setFailure({
-          title: `Can't open ${result.fileName}`,
-          message: ERROR_MESSAGES[result.error]
-        })
-      }
+      setFailure(await open())
     } catch {
       setFailure({ title: "Can't open the file", message: 'Something went wrong. Try again.' })
     } finally {
       setIsOpening(false)
     }
   }
+
+  const openFile = () =>
+    runDialog(async () => {
+      const result = await window.api.openFile()
+      if (result.status === 'cancelled') return undefined
+      if (result.status === 'error')
+        return cannotOpen(result.fileName, ERROR_MESSAGES[result.error])
+      requests.current++
+      show(result.file)
+      library.open(undefined)
+      setView('photo')
+      return undefined
+    })
+
+  const openFolder = () =>
+    runDialog(async () => {
+      const result = await window.api.openFolder()
+      if (result.status === 'cancelled') return undefined
+      if (result.status === 'error') {
+        return cannotOpen(result.folderName, FOLDER_ERRORS[result.error])
+      }
+      requests.current++
+      show(undefined)
+      library.open({ name: result.folderName, photos: result.photos })
+      setView('grid')
+      return undefined
+    })
+
+  /** Shows a photo of the folder. Its old values are already lost or saved here. */
+  async function loadPhoto(id: string) {
+    const request = ++requests.current
+    const fileName = library.folder?.photos.find((photo) => photo.id === id)?.fileName ?? ''
+    const result = await window.api.openPhoto(id).catch(() => undefined)
+    if (request !== requests.current) return
+    if (result?.status === 'opened') {
+      show(result.file)
+      setFailure(undefined)
+    } else {
+      show(undefined)
+      const error = result?.status === 'error' ? result.error : 'unreadable'
+      setFailure(cannotOpen(fileName, ERROR_MESSAGES[error]))
+    }
+  }
+
+  /** Changes the selection. In the photo view, the active photo is also the one that is open. */
+  function changeSelection(next: Selection, also?: () => void) {
+    const proceed = () => {
+      setQuestion(undefined)
+      library.select(next)
+      also?.()
+      if (next.active !== undefined) void loadPhoto(next.active)
+      else show(undefined)
+    }
+    if (view === 'photo' && next.active !== library.selection.active) leaveFile(proceed)
+    else {
+      library.select(next)
+      also?.()
+    }
+  }
+
+  function openActive() {
+    const { active } = library.selection
+    if (active === undefined) return
+    if (file?.id === active) return setView('photo')
+    leaveFile(() => {
+      setQuestion(undefined)
+      setView('photo')
+      void loadPhoto(active)
+    })
+  }
+
+  function hideSelected() {
+    const { hidden, selection } = library.hiding()
+    changeSelection(selection, () => library.setHidden(hidden))
+  }
+
+  // The shortcut can run after a change that this render does not know yet.
+  const latest = useRef({ save, hideSelected })
+  useEffect(() => {
+    latest.current = { save, hideSelected }
+  })
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || question) return
+      const field = event.target instanceof HTMLInputElement ? event.target : undefined
+      const isTyping = field !== undefined && 'draft' in field.dataset
+      const key = event.key.toLowerCase()
+      if (!(event.ctrlKey || event.metaKey)) {
+        const isControl = event.target instanceof HTMLSelectElement || field?.type === 'text'
+        if (key === 'h' && !isControl && !event.repeat) latest.current.hideSelected()
+        return
+      }
+      if (key === 's') {
+        // Leaving a field applies what was typed there.
+        if (isTyping) {
+          field.blur()
+          field.focus()
+        }
+        setTimeout(() => void latest.current.save())
+      } else if (isTyping || isGrid) return
+      else if (key === 'y' || (key === 'z' && event.shiftKey)) redo()
+      else if (key === 'z') undo()
+      else return
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [question, isGrid, undo, redo])
+
+  const photoList = (kind: 'grid' | 'strip') => (
+    <PhotoList
+      kind={kind}
+      photos={library.shown}
+      selection={library.selection}
+      onSelect={(id, mode) => changeSelection(library.selected(id, mode))}
+      onMove={(distance, extend) => changeSelection(library.moved(distance, extend))}
+      onSelectAll={library.selectAll}
+      onOpen={openActive}
+    />
+  )
 
   return (
     <main className="app">
@@ -178,7 +294,12 @@ export function App() {
           </span>
         )}
         <div className="toolbar-buttons">
-          {canEdit && (
+          {library.folder && (
+            <button type="button" onClick={() => (isGrid ? openActive() : setView('grid'))}>
+              {isGrid ? 'Photo' : 'Grid'}
+            </button>
+          )}
+          {canEdit && !isGrid && (
             <>
               <button type="button" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)">
                 Undo
@@ -198,10 +319,17 @@ export function App() {
           )}
           <button
             type="button"
-            onClick={() => (hasChanges ? setQuestion('discard') : void openFile())}
+            onClick={() => leaveFile(() => void openFile())}
             disabled={isOpening}
           >
             Open…
+          </button>
+          <button
+            type="button"
+            onClick={() => leaveFile(() => void openFolder())}
+            disabled={isOpening}
+          >
+            Open folder…
           </button>
         </div>
       </header>
@@ -211,18 +339,18 @@ export function App() {
           <span>{failure.message}</span>
         </div>
       )}
-      {question === 'discard' && (
+      {question?.kind === 'discard' && (
         <ConfirmDialog
           title="Save your changes?"
           message={`${file?.fileName ?? 'This file'} has changes that are not saved.`}
           choices={[
-            { label: 'Save', onChoose: () => void saveAndOpen() },
-            { label: 'Discard changes', onChoose: () => void openFile() },
+            { label: 'Save', onChoose: () => void saveAndProceed(question.proceed) },
+            { label: 'Discard changes', onChoose: question.proceed },
             { label: 'Keep editing', onChoose: () => setQuestion(undefined) }
           ]}
         />
       )}
-      {question === 'outside' && (
+      {question?.kind === 'outside' && (
         <ConfirmDialog
           title="Another program changed these settings"
           message="You can add your changes to the new version. Where both changed the same setting, your value is kept."
@@ -232,7 +360,9 @@ export function App() {
           ]}
         />
       )}
-      {file ? (
+      {isGrid ? (
+        photoList('grid')
+      ) : file ? (
         <div className="workspace">
           {file.photo && <PhotoView key={file.id} file={file} photo={file.photo} />}
           <div className={file.photo ? 'content sidebar' : 'content'}>
@@ -254,12 +384,21 @@ export function App() {
       ) : (
         <section className="empty">
           <p>No file open</p>
-          <p>Open an ARW or JPEG photo, or an .xmp sidecar, to see its Camera Raw settings.</p>
+          <p>
+            Open a photo, a folder of photos, or an .xmp sidecar to see its Camera Raw settings.
+          </p>
         </section>
       )}
+      {library.folder && <LibraryBar library={library} onHide={hideSelected} />}
+      {library.folder && !isGrid && photoList('strip')}
     </main>
   )
 }
+
+const cannotOpen = (name: string, message: string): Failure => ({
+  title: `Can't open ${name}`,
+  message
+})
 
 /** Adds settings that saving created, such as the process version, to the ones from the file. */
 function addNew(before: SettingsState, after: SettingsState, edits: Edits): SettingsState {

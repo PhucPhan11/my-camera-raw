@@ -9,6 +9,14 @@ export interface Api {
   getAppInfo(): Promise<AppInfo>
   /** Asks the user for a photo or an XMP file and opens it. The page never sees its path. */
   openFile(): Promise<OpenResult>
+  /** Asks the user for a folder and lists its photos. The page never sees its path. */
+  openFolder(): Promise<OpenFolderResult>
+  /** Opens a photo of the open folder, by its ID. */
+  openPhoto(id: string): Promise<OpenResult>
+  /** What is needed to sort photos of the open folder. Ask for a few at a time. */
+  getSummaries(ids: readonly string[]): Promise<PhotoSummary[]>
+  /** A JPEG to make a thumbnail from. It can be much larger than a thumbnail. */
+  getThumbnail(id: string): Promise<{ jpeg: Uint8Array; orientation: Orientation }>
   /** The JPEG to show for an open photo, by the ID from `openFile`. */
   getPreview(id: string): Promise<Uint8Array>
   /**
@@ -59,6 +67,23 @@ export type OpenResult =
   | { status: 'opened'; file: OpenedFile }
   | { status: 'error'; fileName: string; error: OpenError }
 
+/** A photo in the open folder. Its other data is read later. */
+export interface ListedPhoto {
+  id: string
+  fileName: string
+}
+
+export interface PhotoSummary {
+  id: string
+  /** Local time where the photo was taken: `2026-12-27 14:23:17`. */
+  capturedAt?: string
+}
+
+export type OpenFolderResult =
+  | { status: 'cancelled' }
+  | { status: 'opened'; folderName: string; photos: ListedPhoto[] }
+  | { status: 'error'; folderName: string; error: 'no-photos' | 'unreadable' }
+
 export type SaveError =
   /** The file was moved or deleted since it was opened. */
   | 'missing'
@@ -79,6 +104,10 @@ export type SaveResult =
 export const IPC = {
   getAppInfo: 'app:get-info',
   openFile: 'file:open',
+  openFolder: 'folder:open',
+  openPhoto: 'photo:open',
+  getSummaries: 'photo:get-summaries',
+  getThumbnail: 'photo:get-thumbnail',
   getPreview: 'photo:get-preview',
   saveSettings: 'file:save-settings'
 } as const
