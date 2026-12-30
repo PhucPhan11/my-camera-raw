@@ -1,14 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Page
-} from '@playwright/test'
-import { cornersJpeg, cornersOf, expectSetting } from '../support/app'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { cornersJpeg, cornersOf, expectSetting, launchApp } from '../support/app'
 import { buildTiff, short } from '../support/photo-files'
 
 const COUNT = 120
@@ -23,11 +17,10 @@ test.beforeAll(async () => {
   folder = join(root, 'Trip')
   await mkdir(join(folder, 'inside'), { recursive: true })
   await mkdir(join(root, 'empty'))
-  app = await electron.launch({ args: ['.'] })
+  ;({ app, page } = await launchApp())
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBoxSync = () => 0
   })
-  page = await app.firstWindow()
 
   const preview = await cornersJpeg(app)
   for (let number = 1; number <= COUNT; number++) {

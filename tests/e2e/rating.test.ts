@@ -1,13 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Page
-} from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { launchApp } from '../support/app'
 import { addToJpeg, buildTiff, fakeJpeg } from '../support/photo-files'
 
 let app: ElectronApplication
@@ -17,8 +12,7 @@ let folder: string
 
 /** Starts the app with its own settings folder, so that labels of this computer stay as they are. */
 async function start() {
-  app = await electron.launch({ args: ['.', `--user-data-dir=${join(root, 'settings')}`] })
-  page = await app.firstWindow()
+  ;({ app, page } = await launchApp(`--user-data-dir=${join(root, 'settings')}`))
   await app.evaluate(({ dialog }, path) => {
     dialog.showMessageBoxSync = () => 0
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] })

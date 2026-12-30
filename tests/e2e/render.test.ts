@@ -3,17 +3,11 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Page
-} from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { cameraProfile } from '../../src/shared/color/camera'
 import { developPixel, toneTable, type Develop } from '../../src/shared/color/develop'
 import type { Matrix, Vector } from '../../src/shared/color/matrix'
-import { cornersJpeg, cornersOf, openFile, pixelsOf } from '../support/app'
+import { cornersJpeg, cornersOf, openFile, pixelsOf, launchApp } from '../support/app'
 import { buildRaw, long, short, TEST_CAMERA, type RawOptions } from '../support/photo-files'
 
 const EXAMPLE = resolve('example/PP_06598.ARW')
@@ -25,8 +19,7 @@ let preview: Uint8Array
 
 test.beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), 'my-camera-raw-render-'))
-  app = await electron.launch({ args: ['.', '--force-color-profile=srgb'] })
-  page = await app.firstWindow()
+  ;({ app, page } = await launchApp('--force-color-profile=srgb'))
   preview = await cornersJpeg(app)
 })
 

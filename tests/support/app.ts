@@ -1,4 +1,24 @@
-import { expect, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  expect,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
+
+/**
+ * Starts the built app. Its window ignores the mouse of the computer, and only reacts to the one of
+ * the test. See docs/failures/system-mouse-in-tests.md.
+ */
+export async function launchApp(
+  ...args: string[]
+): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({ args: ['.', ...args] })
+  const page = await app.firstWindow()
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const window of BrowserWindow.getAllWindows()) window.setIgnoreMouseEvents(true)
+  })
+  return { app, page }
+}
 
 /** Clicks "Open…" and answers the system file dialog with a path, or cancels it. */
 export async function openFile(
