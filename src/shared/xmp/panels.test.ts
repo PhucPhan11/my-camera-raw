@@ -1,0 +1,69 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { buildPanels, PANELS, type Panel } from './panels'
+import { parseXmp } from './parse'
+import { convertText, type Setting } from './values'
+
+const setting = (name: string, raw: string): Setting => ({ name, raw, value: convertText(raw) })
+
+const rowsOf = (panels: Panel[], title?: string) =>
+  panels
+    .filter((panel) => !title || panel.title === title)
+    .flatMap((panel) => panel.groups.flatMap((group) => group.rows))
+
+describe('PANELS', () => {
+  it('lists each setting only once', () => {
+    const names = PANELS.flatMap((p) => p.groups.flatMap((g) => g.settings.map((s) => s.name)))
+    expect(new Set(names).size).toBe(names.length)
+  })
+})
+
+describe('buildPanels', () => {
+  it('shows every setting of the example exactly once', () => {
+    const result = parseXmp(readFileSync('example/PP_06598.xmp', 'utf8'))
+    if (!result.ok) throw new Error(result.error)
+    const panels = buildPanels(result.settings)
+
+    const shown = rowsOf(panels).flatMap((row) => (row.setting ? [row.setting.name] : []))
+    expect(shown.toSorted()).toEqual(result.settings.map((s) => s.name).toSorted())
+    expect(shown).toHaveLength(86)
+
+    expect(panels.map((panel) => panel.title)).toEqual([
+      'Basic',
+      'Tone Curve',
+      'Color Mixer',
+      'Color Grading',
+      'Detail',
+      'Optics',
+      'Effects',
+      'Profile and Calibration',
+      'Other'
+    ])
+    // Only bookkeeping flags are left over: every real setting has a place.
+    expect(rowsOf(panels, 'Other').map((row) => row.name)).toEqual([
+      'HasSettings',
+      'HasCrop',
+      'AlreadyApplied'
+    ])
+  })
+
+  it('puts unknown settings in Other', () => {
+    const rows = rowsOf(buildPanels([setting('BrandNew2030', '+3')]), 'Other')
+    expect(rows).toEqual([
+      { name: 'BrandNew2030', label: 'BrandNew2030', setting: setting('BrandNew2030', '+3') }
+    ])
+  })
+
+  it('has no Other panel when every setting is known', () => {
+    expect(rowsOf(buildPanels([setting('Tint', '0')]), 'Other')).toEqual([])
+  })
+
+  it('keeps missing settings apart from zero, and hides optional ones', () => {
+    const rows = rowsOf(buildPanels([setting('Texture', '0')]))
+    const find = (name: string) => rows.find((row) => row.name === name)
+    expect(find('Texture')?.setting?.raw).toBe('0')
+    expect(find('Dehaze')).toBeDefined()
+    expect(find('Dehaze')?.setting).toBeUndefined()
+    expect(find('GrainSize')).toBeUndefined()
+  })
+})

@@ -1,0 +1,294 @@
+import type { Setting } from './values'
+
+export interface Range {
+  min: number
+  max: number
+  /** Temperature spans a wide range, so its bar uses a logarithmic scale. */
+  log?: boolean
+}
+
+export interface SettingDefinition {
+  name: string
+  label: string
+  range?: Range
+  /** Display names for coded values, for example `1` for "On". */
+  names?: Readonly<Record<string, string>>
+  /** Hidden when missing, instead of being listed as "Not set". */
+  optional?: boolean
+}
+
+export interface GroupDefinition {
+  title?: string
+  settings: SettingDefinition[]
+}
+
+export interface PanelDefinition {
+  title: string
+  groups: GroupDefinition[]
+}
+
+export interface PanelRow extends SettingDefinition {
+  setting?: Setting
+}
+
+export interface Panel {
+  title: string
+  groups: { title?: string; rows: PanelRow[] }[]
+}
+
+const SIGNED: Range = { min: -100, max: 100 }
+const PERCENT: Range = { min: 0, max: 100 }
+const DOUBLE: Range = { min: 0, max: 200 }
+const DEGREES: Range = { min: 0, max: 360 }
+const ON_OFF = { '0': 'Off', '1': 'On' }
+
+const COLORS = ['Red', 'Orange', 'Yellow', 'Green', 'Aqua', 'Blue', 'Purple', 'Magenta']
+
+function slider(name: string, label: string, range: Range): SettingDefinition {
+  return { name, label, range }
+}
+
+function optional(name: string, label: string, range?: Range): SettingDefinition {
+  return { name, label, range, optional: true }
+}
+
+function colorMixerGroup(title: string): GroupDefinition {
+  return {
+    title,
+    settings: COLORS.map((color) => slider(`${title}Adjustment${color}`, color, SIGNED))
+  }
+}
+
+/** Every known setting and where it is shown. Settings not listed here go to "Other". */
+export const PANELS: readonly PanelDefinition[] = [
+  {
+    title: 'Basic',
+    groups: [
+      {
+        title: 'White Balance',
+        settings: [
+          { name: 'WhiteBalance', label: 'White Balance' },
+          slider('Temperature', 'Temperature', { min: 2000, max: 50000, log: true }),
+          slider('Tint', 'Tint', { min: -150, max: 150 })
+        ]
+      },
+      {
+        title: 'Tone',
+        settings: [
+          slider('Exposure2012', 'Exposure', { min: -5, max: 5 }),
+          slider('Contrast2012', 'Contrast', SIGNED),
+          slider('Highlights2012', 'Highlights', SIGNED),
+          slider('Shadows2012', 'Shadows', SIGNED),
+          slider('Whites2012', 'Whites', SIGNED),
+          slider('Blacks2012', 'Blacks', SIGNED)
+        ]
+      },
+      {
+        title: 'Presence',
+        settings: [
+          slider('Texture', 'Texture', SIGNED),
+          slider('Clarity2012', 'Clarity', SIGNED),
+          slider('Dehaze', 'Dehaze', SIGNED),
+          slider('Vibrance', 'Vibrance', SIGNED),
+          slider('Saturation', 'Saturation', SIGNED)
+        ]
+      }
+    ]
+  },
+  {
+    title: 'Tone Curve',
+    groups: [
+      {
+        settings: [
+          { name: 'ToneCurveName2012', label: 'Curve' },
+          { name: 'ToneCurvePV2012', label: 'Points' },
+          optional('ToneCurvePV2012Red', 'Red points'),
+          optional('ToneCurvePV2012Green', 'Green points'),
+          optional('ToneCurvePV2012Blue', 'Blue points'),
+          optional('ParametricHighlights', 'Highlights', SIGNED),
+          optional('ParametricLights', 'Lights', SIGNED),
+          optional('ParametricDarks', 'Darks', SIGNED),
+          optional('ParametricShadows', 'Shadows', SIGNED),
+          optional('ParametricShadowSplit', 'Shadow split', PERCENT),
+          optional('ParametricMidtoneSplit', 'Midtone split', PERCENT),
+          optional('ParametricHighlightSplit', 'Highlight split', PERCENT)
+        ]
+      }
+    ]
+  },
+  {
+    title: 'Color Mixer',
+    groups: [colorMixerGroup('Hue'), colorMixerGroup('Saturation'), colorMixerGroup('Luminance')]
+  },
+  {
+    title: 'Color Grading',
+    groups: [
+      {
+        // Camera Raw still stores these under their older Split Toning names.
+        title: 'Shadows',
+        settings: [
+          slider('SplitToningShadowHue', 'Hue', DEGREES),
+          slider('SplitToningShadowSaturation', 'Saturation', PERCENT),
+          slider('ColorGradeShadowLum', 'Luminance', SIGNED)
+        ]
+      },
+      {
+        title: 'Midtones',
+        settings: [
+          slider('ColorGradeMidtoneHue', 'Hue', DEGREES),
+          slider('ColorGradeMidtoneSat', 'Saturation', PERCENT),
+          slider('ColorGradeMidtoneLum', 'Luminance', SIGNED)
+        ]
+      },
+      {
+        title: 'Highlights',
+        settings: [
+          slider('SplitToningHighlightHue', 'Hue', DEGREES),
+          slider('SplitToningHighlightSaturation', 'Saturation', PERCENT),
+          slider('ColorGradeHighlightLum', 'Luminance', SIGNED)
+        ]
+      },
+      {
+        title: 'Global',
+        settings: [
+          slider('ColorGradeGlobalHue', 'Hue', DEGREES),
+          slider('ColorGradeGlobalSat', 'Saturation', PERCENT),
+          slider('ColorGradeGlobalLum', 'Luminance', SIGNED),
+          slider('ColorGradeBlending', 'Blending', PERCENT),
+          slider('SplitToningBalance', 'Balance', SIGNED)
+        ]
+      }
+    ]
+  },
+  {
+    title: 'Detail',
+    groups: [
+      {
+        title: 'Sharpening',
+        settings: [
+          slider('Sharpness', 'Amount', { min: 0, max: 150 }),
+          slider('SharpenRadius', 'Radius', { min: 0.5, max: 3 }),
+          slider('SharpenDetail', 'Detail', PERCENT),
+          slider('SharpenEdgeMasking', 'Masking', PERCENT)
+        ]
+      },
+      {
+        title: 'Noise Reduction',
+        settings: [
+          slider('LuminanceSmoothing', 'Luminance', PERCENT),
+          slider('LuminanceNoiseReductionDetail', 'Luminance detail', PERCENT),
+          slider('LuminanceNoiseReductionContrast', 'Luminance contrast', PERCENT),
+          slider('ColorNoiseReduction', 'Color', PERCENT),
+          slider('ColorNoiseReductionDetail', 'Color detail', PERCENT),
+          slider('ColorNoiseReductionSmoothness', 'Color smoothness', PERCENT)
+        ]
+      }
+    ]
+  },
+  {
+    title: 'Optics',
+    groups: [
+      {
+        title: 'Profile',
+        settings: [
+          { name: 'LensProfileEnable', label: 'Profile corrections', names: ON_OFF },
+          { name: 'LensProfileSetup', label: 'Setup' },
+          optional('LensProfileName', 'Profile'),
+          slider('LensProfileDistortionScale', 'Distortion', DOUBLE),
+          slider('LensProfileVignettingScale', 'Vignetting', DOUBLE),
+          { name: 'AutoLateralCA', label: 'Remove chromatic aberration', names: ON_OFF }
+        ]
+      },
+      {
+        title: 'Manual',
+        settings: [
+          slider('LensManualDistortionAmount', 'Distortion', SIGNED),
+          slider('VignetteAmount', 'Vignetting', SIGNED),
+          optional('VignetteMidpoint', 'Vignetting midpoint', PERCENT),
+          slider('DefringePurpleAmount', 'Defringe purple', { min: 0, max: 20 }),
+          slider('DefringeGreenAmount', 'Defringe green', { min: 0, max: 20 })
+        ]
+      }
+    ]
+  },
+  {
+    title: 'Effects',
+    groups: [
+      {
+        title: 'Grain',
+        settings: [
+          slider('GrainAmount', 'Amount', PERCENT),
+          optional('GrainSize', 'Size', PERCENT),
+          optional('GrainFrequency', 'Roughness', PERCENT)
+        ]
+      },
+      {
+        title: 'Vignette',
+        settings: [
+          slider('PostCropVignetteAmount', 'Amount', SIGNED),
+          slider('PostCropVignetteMidpoint', 'Midpoint', PERCENT),
+          slider('PostCropVignetteRoundness', 'Roundness', SIGNED),
+          slider('PostCropVignetteFeather', 'Feather', PERCENT),
+          slider('PostCropVignetteHighlightContrast', 'Highlights', PERCENT),
+          {
+            name: 'PostCropVignetteStyle',
+            label: 'Style',
+            names: { '1': 'Highlight Priority', '2': 'Color Priority', '3': 'Paint Overlay' }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    title: 'Profile and Calibration',
+    groups: [
+      {
+        title: 'Profile',
+        settings: [
+          { name: 'CameraProfile', label: 'Profile' },
+          { name: 'ProcessVersion', label: 'Process version' },
+          { name: 'Version', label: 'Camera Raw version' }
+        ]
+      },
+      {
+        title: 'Calibration',
+        settings: [
+          slider('ShadowTint', 'Shadows tint', SIGNED),
+          slider('RedHue', 'Red hue', SIGNED),
+          slider('RedSaturation', 'Red saturation', SIGNED),
+          slider('GreenHue', 'Green hue', SIGNED),
+          slider('GreenSaturation', 'Green saturation', SIGNED),
+          slider('BlueHue', 'Blue hue', SIGNED),
+          slider('BlueSaturation', 'Blue saturation', SIGNED)
+        ]
+      }
+    ]
+  }
+]
+
+/** Arranges settings into panels. Every setting appears exactly once. */
+export function buildPanels(settings: readonly Setting[]): Panel[] {
+  const remaining = new Map(settings.map((setting) => [setting.name, setting]))
+
+  const panels: Panel[] = PANELS.map((panel) => ({
+    title: panel.title,
+    groups: panel.groups.map((group) => ({
+      title: group.title,
+      rows: group.settings.flatMap((definition): PanelRow[] => {
+        const setting = remaining.get(definition.name)
+        remaining.delete(definition.name)
+        return setting || !definition.optional ? [{ ...definition, setting }] : []
+      })
+    }))
+  }))
+
+  if (remaining.size > 0) {
+    const rows = [...remaining.values()].map((setting) => ({
+      name: setting.name,
+      label: setting.name,
+      setting
+    }))
+    panels.push({ title: 'Other', groups: [{ rows }] })
+  }
+  return panels
+}
