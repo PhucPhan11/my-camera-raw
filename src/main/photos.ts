@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename, extname, join, parse } from 'node:path'
 import type { OpenedFile, OpenError, OpenResult, SettingsState } from '../shared/api'
+import type { PhotoInfo } from '../shared/photo/info'
 import { readPhoto, type Photo } from '../shared/photo/read'
 import { InvalidPhotoError } from '../shared/photo/source'
 import { withFileSource } from './file-source'
@@ -31,6 +32,7 @@ export class Photos {
     if (extension === 'xmp') {
       const result = await readXmpFile(path)
       if (!result.ok) return fail(result.error === 'missing' ? 'unreadable' : result.error)
+      if (result.settings.length === 0) return fail('no-camera-raw-settings')
       return this.opened({
         fileName,
         kind: 'xmp',
@@ -40,22 +42,28 @@ export class Photos {
     if (!PHOTO_EXTENSIONS.includes(extension)) return fail('unsupported')
 
     try {
-      const { photo, embedded } = await withFileSource(path, async (source) => {
+      const { photo, embedded, fileSize } = await withFileSource(path, async (source) => {
         const photo = await readPhoto(source)
         const xmp = photo.embeddedXmp
         const embedded = xmp && parseXmpBytes(await source.read(xmp.offset, xmp.length))
-        return { photo, embedded }
+        return { photo, embedded, fileSize: source.size }
       })
-      const settings =
-        photo.format === 'jpeg'
-          ? toState(embedded ?? { ok: false, error: 'missing' }, fileName)
-          : await readSidecar(path)
+      const isJpeg = photo.format === 'jpeg'
+      const sidecar = sidecarPath(path)
+      const xmp: SettingsResult = isJpeg
+        ? (embedded ?? { ok: false, error: 'missing' })
+        : await readXmpFile(sidecar)
       return this.opened(
         {
           fileName,
           kind: photo.format,
-          photo: { orientation: photo.orientation, size: photo.previewSize },
-          settings
+          photo: {
+            orientation: photo.orientation,
+            size: photo.previewSize,
+            fileSize,
+            info: addXmpInfo(photo.info, xmp)
+          },
+          settings: toState(xmp, isJpeg ? fileName : basename(sidecar))
         },
         { path, photo }
       )
@@ -88,15 +96,24 @@ export function sidecarPath(photoPath: string): string {
   return join(dir, `${name}.xmp`)
 }
 
-async function readSidecar(photoPath: string): Promise<SettingsState> {
-  const path = sidecarPath(photoPath)
-  return toState(await readXmpFile(path), basename(path))
+/** The XMP data is newer than the EXIF data, because editing programs write it. */
+function addXmpInfo(info: PhotoInfo, xmp: SettingsResult): PhotoInfo {
+  if (!xmp.ok) return info
+  return {
+    ...info,
+    caption: xmp.caption ?? info.caption,
+    hasLocation: info.hasLocation || xmp.hasLocation
+  }
 }
 
 function toState(result: SettingsResult, fileName: string): SettingsState {
-  if (result.ok) return { status: 'found', fileName, settings: result.settings }
+  if (!result.ok) {
+    return result.error === 'missing'
+      ? { status: 'none' }
+      : { status: 'error', fileName, error: result.error }
+  }
   // A file without Camera Raw settings is normal, for example one that only has a rating.
-  return result.error === 'missing' || result.error === 'no-camera-raw-settings'
-    ? { status: 'none' }
-    : { status: 'error', fileName, error: result.error }
+  return result.settings.length > 0
+    ? { status: 'found', fileName, settings: result.settings }
+    : { status: 'none' }
 }

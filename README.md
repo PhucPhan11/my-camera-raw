@@ -2,7 +2,7 @@
 
 A desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React.
 
-It is at an early stage. For now it opens ARW and JPEG photos, and shows the preview stored in the file beside its Camera Raw settings, read-only. The settings are not applied to the picture. To try it, choose **Open…** and pick `example/PP_06598.ARW`, or `example/PP_06598.xmp` if you did not download the photo.
+It is at an early stage. For now it opens ARW and JPEG photos, and shows the preview stored in the file beside its photo info and Camera Raw settings, read-only. The settings are not applied to the picture. To try it, choose **Open…** and pick `example/PP_06598.ARW`, or `example/PP_06598.xmp` if you did not download the photo.
 
 ## Requirements
 

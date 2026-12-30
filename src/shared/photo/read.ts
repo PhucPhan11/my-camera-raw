@@ -1,3 +1,4 @@
+import { readInfo, type PhotoInfo } from './info'
 import { toOrientation, type Orientation } from './orientation'
 import { InvalidPhotoError, sourceSlice, type ByteSource } from './source'
 import { Tiff, viewOf, type Directory } from './tiff'
@@ -32,6 +33,7 @@ export interface Photo {
   previewSize: PixelSize
   /** A small JPEG, if the file has one. */
   thumbnail?: ByteRange
+  info: PhotoInfo
   /** XMP stored inside a JPEG. RAW files keep their settings in a sidecar instead. */
   embeddedXmp?: ByteRange
 }
@@ -72,6 +74,7 @@ async function readRaw(source: ByteSource): Promise<Photo> {
 
   return {
     format: 'raw',
+    info: await tolerant(() => readInfo(tiff, first), { hasLocation: false }),
     orientation: toOrientation(await tiff.number(first, TAG.orientation)),
     preview,
     previewSize: await readJpegSize(sourceSlice(source, preview.offset, preview.length)),
@@ -84,7 +87,8 @@ async function readJpeg(source: ByteSource): Promise<Photo> {
     format: 'jpeg',
     orientation: 1,
     preview: { offset: 0, length: source.size },
-    previewSize: await readJpegSize(source)
+    previewSize: await readJpegSize(source),
+    info: { hasLocation: false }
   }
   for await (const { marker, offset, length } of jpegSegments(source)) {
     if (marker !== 0xe1) continue
@@ -100,6 +104,8 @@ async function readJpeg(source: ByteSource): Promise<Photo> {
       }
     }
   }
+  // The size in the EXIF data can be outdated if another program cropped the photo.
+  photo.info.size = photo.previewSize
   return photo
 }
 
@@ -118,28 +124,37 @@ async function readJpegSize(source: ByteSource): Promise<PixelSize> {
   throw new InvalidPhotoError('The JPEG has no size')
 }
 
-/** Damaged EXIF data does not stop a JPEG from being shown. */
 async function readExifOfJpeg(
   source: ByteSource,
   start: number,
   length: number
-): Promise<Pick<Photo, 'orientation' | 'thumbnail'>> {
-  try {
+): Promise<Pick<Photo, 'orientation' | 'thumbnail' | 'info'>> {
+  const none = { orientation: 1 as const, info: { hasLocation: false } }
+  return tolerant(async () => {
     const exif = sourceSlice(source, start, length)
     const tiff = await Tiff.open(exif)
     const [first, second] = await tiff.directories()
+    if (!first) return none
     const offset = second && (await tiff.number(second, TAG.jpegOffset))
     const size = second && (await tiff.number(second, TAG.jpegLength))
     const thumbnail = offset && size ? { offset, length: size } : undefined
     return {
-      orientation: toOrientation(first && (await tiff.number(first, TAG.orientation))),
+      orientation: toOrientation(await tiff.number(first, TAG.orientation)),
+      info: await tolerant(() => readInfo(tiff, first), none.info),
       thumbnail:
         thumbnail && (await isJpeg(exif, thumbnail))
           ? { offset: start + thumbnail.offset, length: thumbnail.length }
           : undefined
     }
+  }, none)
+}
+
+/** Damaged extra data does not stop a photo from being shown. */
+async function tolerant<T>(read: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await read()
   } catch (error) {
-    if (error instanceof InvalidPhotoError) return { orientation: 1 }
+    if (error instanceof InvalidPhotoError) return fallback
     throw error
   }
 }

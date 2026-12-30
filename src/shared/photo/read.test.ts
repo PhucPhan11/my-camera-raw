@@ -86,7 +86,8 @@ describe('JPEG files', () => {
       format: 'jpeg',
       orientation: 1,
       preview: { offset: 0, length: 50 },
-      previewSize: { width: 30, height: 20 }
+      previewSize: { width: 30, height: 20 },
+      info: { hasLocation: false, size: { width: 30, height: 20 } }
     })
   })
 

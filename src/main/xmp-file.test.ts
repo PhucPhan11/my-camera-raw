@@ -45,8 +45,8 @@ describe('readXmpFile', () => {
     expect(await readXmpFile(path)).toEqual({ ok: false, error: 'invalid-xml' })
   })
 
-  it('passes parser errors on', async () => {
-    const path = await file('other.xmp', '<note/>')
-    expect(await readXmpFile(path)).toEqual({ ok: false, error: 'no-camera-raw-settings' })
+  it('reports broken XML', async () => {
+    const path = await file('other.xmp', '<note>')
+    expect(await readXmpFile(path)).toEqual({ ok: false, error: 'invalid-xml' })
   })
 })

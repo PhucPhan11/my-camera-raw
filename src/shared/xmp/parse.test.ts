@@ -14,7 +14,7 @@ function xmp(rdfContent: string, prefix = 'crs'): string {
 
 function settingsOf(xml: string): Record<string, Setting> {
   const result = parseXmp(xml)
-  if (!result.ok) throw new Error(`Expected settings, got ${result.error}`)
+  if (!result.ok) throw new Error(result.error)
   return Object.fromEntries(result.settings.map((setting) => [setting.name, setting]))
 }
 
@@ -88,7 +88,7 @@ describe('XMP forms', () => {
 
   it('ignores a crs prefix that stands for another namespace', () => {
     const xml = xmp(`<rdf:Description crs:Tint="+7"/>`).replace('ns.adobe.com', 'example.com')
-    expect(parseXmp(xml)).toEqual({ ok: false, error: 'no-camera-raw-settings' })
+    expect(parseXmp(xml)).toMatchObject({ ok: true, settings: [] })
   })
 
   it('merges several descriptions', () => {
@@ -134,6 +134,29 @@ describe('XMP forms', () => {
   })
 })
 
+describe('caption and location', () => {
+  const NAMESPACES =
+    'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:exif="http://ns.adobe.com/exif/1.0/"'
+  const read = (attributes: string, content = '') =>
+    parseXmp(xmp(`<rdf:Description ${NAMESPACES} ${attributes}>${content}</rdf:Description>`))
+
+  it('prefers the default language of the caption', () => {
+    const list = `<rdf:Alt><rdf:li xml:lang="vi">Chào</rdf:li><rdf:li xml:lang="x-default">Hello</rdf:li></rdf:Alt>`
+    expect(read('', `<dc:description>${list}</dc:description>`)).toMatchObject({ caption: 'Hello' })
+    const other = `<rdf:Alt><rdf:li xml:lang="vi">Chào</rdf:li></rdf:Alt>`
+    expect(read('', `<dc:description>${other}</dc:description>`)).toMatchObject({ caption: 'Chào' })
+    expect(read('dc:description="Short"')).toMatchObject({ caption: 'Short' })
+  })
+
+  it('notices a location in both XMP forms', () => {
+    expect(read('exif:GPSLatitude="1,2N"')).toMatchObject({ hasLocation: true })
+    expect(read('', '<exif:GPSLongitude>1,2E</exif:GPSLongitude>')).toMatchObject({
+      hasLocation: true
+    })
+    expect(read('exif:GPSVersionID="2.3.0.0"')).toMatchObject({ hasLocation: false })
+  })
+})
+
 describe('files that cannot be shown', () => {
   it.each([
     ['empty', ''],
@@ -151,8 +174,8 @@ describe('files that cannot be shown', () => {
   it.each([
     ['unrelated XML', '<note>hi</note>'],
     ['XMP without crs', xmp(`<rdf:Description rdf:about=""/>`)]
-  ])('reports missing Camera Raw settings: %s', (_case, xml) => {
-    expect(parseXmp(xml)).toEqual({ ok: false, error: 'no-camera-raw-settings' })
+  ])('finds no Camera Raw settings: %s', (_case, xml) => {
+    expect(parseXmp(xml)).toEqual({ ok: true, settings: [], hasLocation: false })
   })
 
   it('does not expand nested entities', () => {

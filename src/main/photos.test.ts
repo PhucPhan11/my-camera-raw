@@ -74,7 +74,19 @@ describe('Photos', () => {
     await expect(photos.preview(file.id)).rejects.toThrow('not open')
   })
 
+  it('takes the caption and a location from the sidecar as well', async () => {
+    const xmp = `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+      xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:exif="http://ns.adobe.com/exif/1.0/">
+      <rdf:Description dc:description="New" exif:GPSLatitude="1,2N"/></rdf:RDF>`
+    await writeFile(join(folder, 'c.arw'), buildTiff({ tags: { 0x10e: 'Old' }, preview: PREVIEW }))
+    await writeFile(join(folder, 'c.xmp'), xmp)
+    const file = await open('c.arw')
+    expect(file.photo?.info).toEqual({ caption: 'New', hasLocation: true })
+    expect(file.settings).toEqual({ status: 'none' })
+  })
+
   it.each([
+    ['rated.xmp', 'no-camera-raw-settings'],
     ['missing.arw', 'unreadable'],
     ['missing.xmp', 'unreadable'],
     ['broken.xmp', 'invalid-xml'],
@@ -105,5 +117,20 @@ describe('Photos', () => {
       settings: { status: 'found' }
     })
     expect((await photos.preview(result.file.id)).length).toBe(477746)
+    // These are the values that ExifTool reports.
+    expect(result.file.photo).toMatchObject({
+      fileSize: 24948632,
+      info: {
+        camera: 'SONY ILCE-6400',
+        lens: 'E PZ 18-105mm F4 G OSS',
+        focalLength: 18,
+        aperture: 4,
+        exposureTime: 1 / 160,
+        iso: 2500,
+        capturedAt: '2026-12-27 14:23:17',
+        size: { width: 6000, height: 4000 },
+        hasLocation: false
+      }
+    })
   })
 })
