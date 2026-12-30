@@ -1,0 +1,81 @@
+# Guide for AI coding tools
+
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens an `.xmp` sidecar and shows its Camera Raw settings, read-only. It does not decode RAW photos or save anything yet.
+
+This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
+
+## Before you finish
+
+1. Run `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test` and `npm run check:harness`. They are independent, so run them in parallel.
+2. If the app's behavior or interface changed, run `npm run build`, then `npm run test:e2e`.
+3. If the layout changed, look at a screenshot at a wide and a narrow window size. Tests have missed layout bugs before.
+4. If the code no longer matches this file, `README.md` or `docs/failures/`, update them in the same pull request. `npm run check:harness` checks names and paths, but not whether an explanation is still true.
+
+## Project layout
+
+| Path           | Contents                                                                              |
+| -------------- | ------------------------------------------------------------------------------------- |
+| `src/main`     | Electron main process: windows, the file dialog and reading files                     |
+| `src/preload`  | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs   |
+| `src/renderer` | React interface. It has no access to Node or files                                    |
+| `src/shared`   | Types, the XMP parser and the panel table. Used by both sides                         |
+| `tests/e2e`    | Playwright tests that drive the built app. Unit tests sit next to the code they cover |
+| `scripts`      | The checks and graph commands described below                                         |
+
+Opening a file goes: `App.tsx` → `window.api.openXmp()` → `src/main/index.ts` (dialog) → `src/main/xmp-file.ts` (reading) → `src/shared/xmp/parse.ts` (parsing) → back to `App.tsx`, where `src/shared/xmp/panels.ts` arranges the settings into panels.
+
+### IPC calls
+
+- `getAppInfo`: name and version of the app
+- `openXmp`: shows the file dialog, then reads and parses the chosen file
+
+## Rules
+
+- `src/shared` must not import Electron or Node modules, because the page uses it too. ESLint enforces this, except in tests.
+- The page never sends a file path to the main process. The main process gets paths from its own dialog, so the page cannot read arbitrary files.
+- The Content Security Policy in `src/renderer/index.html` stays strict. `electron.vite.config.ts` relaxes it for the dev server only.
+- XMP properties are matched by namespace URI, never by the `crs:` prefix.
+- XMP values keep their original text in `raw`, so `+0.63` is shown as written.
+- A missing setting is shown as "Not set", never as `0`.
+- TypeScript stays at 6.0.x until typescript-eslint supports version 7.
+- This repository is public. Do not commit paths from your computer, or RAW photos that contain GPS data.
+- Do not edit `out/` or `graphify-out/`. Both are generated.
+
+## How to
+
+**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". Give it a `range` for a bar, or mark it `optional` to hide it when missing.
+
+**Add an IPC call:**
+
+1. Add the method to `Api` and its channel to `IPC` in `src/shared/api.ts`.
+2. Call it in `src/preload/index.ts` and handle it in `src/main/index.ts`.
+3. List it under "IPC calls" above, and in the test "keeps Node out of the page" in `tests/e2e/app.test.ts`.
+
+## Known failures
+
+Read the matching note in `docs/failures/` before working in one of these areas. Add a note when something fails in a way that could happen again, and always include a "Detection" section.
+
+- [RAW photos can contain GPS data](docs/failures/raw-photo-gps.md)
+- [Panels overflowed sideways](docs/failures/sideways-overflow.md)
+- [Electron missing or slow on first launch](docs/failures/electron-first-launch.md)
+- [The graph said it was current, but was not](docs/failures/graph-refresh-race.md)
+- [Stacked pull request merged into the wrong branch](docs/failures/stacked-pr-wrong-base.md)
+
+## Knowledge graph
+
+[graphify](https://graphify.com) can build a map of the code in `graphify-out/`. It is local, optional and never committed. **If there is no graph, or graphify is not installed, search the code as usual.**
+
+Run `npm run graph:status` first. If the graph is stale, run `npm run graph`; it takes under a minute and costs no tokens.
+
+| Question                            | Command                           |
+| ----------------------------------- | --------------------------------- |
+| What could break if I change this?  | `graphify affected "parseXmp"`    |
+| What is this, and what does it use? | `graphify explain "parseXmp"`     |
+| How are these two connected?        | `graphify path "App" "parseXmp"`  |
+| Where is the code for a topic?      | `graphify query "reading a file"` |
+
+- Use `npm run graph`, not `graphify update` or `graphify hook install`. Those can miss edits made during a refresh and still report the graph as current.
+- Read the source before editing. The graph shows where to look, not what the code does.
+- **The graph does not follow IPC calls.** They are matched by name at run time, so `affected` on code in `src/main` does not list the page. Use the "IPC calls" list and `src/shared/api.ts` for that step.
+- `npm run graph:setup` builds the graph and adds Git hooks that refresh it in the background after commits, merges, rebases and checkouts. The hooks do not run for uncommitted edits. Setup also adds reminders for Claude Code to `.claude/settings.local.json`, which is not committed.
+- The graphify version this was tested with is `TESTED_VERSION` in `scripts/graph.mjs`.
