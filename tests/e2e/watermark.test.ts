@@ -259,7 +259,9 @@ test('draws text with accents, at its own place and with its own opacity', async
   const look = { size: 10, margin: 5, opacity: 100, position: 'bottom right' }
   const box = await boxOf('HH', look)
   expect(box).toMatchObject({ bottom: HEIGHT - 20 })
-  expect(Math.abs((box?.right ?? 0) - (WIDTH - 20))).toBeLessThanOrEqual(1)
+  // Every letter has a small space after it.
+  expect(WIDTH - 20 - (box?.right ?? 0)).toBeGreaterThanOrEqual(0)
+  expect(WIDTH - 20 - (box?.right ?? 0)).toBeLessThanOrEqual(4)
   const letters = (box?.bottom ?? 0) - (box?.top ?? 0)
   expect(letters).toBeGreaterThan(24)
   expect(letters).toBeLessThan(34)

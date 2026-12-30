@@ -89,9 +89,11 @@ export async function exportJpeg(
   }
   return encode({ width, height }, job, (kind, firstRow, rows) => {
     const { data } = context.getImageData(0, firstRow, width, rows, { colorSpace })
-    return kind === 'bytes'
-      ? new Uint8Array(data.buffer)
-      : Float32Array.from(data, (value) => value / 255)
+    if (kind === 'bytes') return new Uint8Array(data.buffer)
+    const floats = new Float32Array(data.length)
+    // `Float32Array.from` with a function took 30 seconds for a photo with 24 megapixels.
+    for (let at = 0; at < data.length; at++) floats[at] = (data[at] ?? 0) / 255
+    return floats
   })
 }
 

@@ -74,12 +74,14 @@ function markOfText(picture: PixelSize, options: Watermark['text']): Mark {
   const font = `${letterSize(picture, options.size)}px ${FONT}`
   const context = newContext({ width: 1, height: 1 }, 'srgb')
   context.font = font
-  // The box is as large as the letters, so that the margin is the same on all sides.
+  // The box starts and ends at the letters themselves, except for the small space that every letter
+  // has after it. dupimg does the same, so its marks and these are in the same place.
   const box = context.measureText(text)
   const left = Math.ceil(box.actualBoundingBoxLeft)
   const top = Math.ceil(box.actualBoundingBoxAscent)
+  const right = Math.ceil(Math.max(box.width, box.actualBoundingBoxRight))
   return {
-    width: Math.max(1, left + Math.ceil(box.actualBoundingBoxRight)),
+    width: Math.max(1, left + right),
     height: Math.max(1, top + Math.ceil(box.actualBoundingBoxDescent)),
     options,
     draw: (context) => {
