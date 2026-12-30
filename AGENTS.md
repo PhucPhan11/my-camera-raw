@@ -1,6 +1,6 @@
 # Guide for AI coding tools
 
-My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It decodes RAW photos, and the basic settings and the tone curve change the picture. Other settings are only shown and saved.
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It decodes RAW photos, and the basic settings and the tone curve change the picture. Other settings are only shown and saved. It exports the result as JPEG or TIFF.
 
 This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
 
@@ -13,16 +13,16 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 
 ## Project layout
 
-| Path             | Contents                                                                                             |
-| ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `src/main`       | Electron main process: windows, the file dialog and reading files                                    |
-| `src/preload`    | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs                  |
-| `src/renderer`   | React interface. It has no access to Node or files                                                   |
-| `src/shared`     | Types, the photo reader, color math, the XMP parser, the panel table and editing. Used by both sides |
-| `tests/e2e`      | Playwright tests that drive the built app. Unit tests sit next to the code they cover                |
-| `tests/support`  | Builds small photo files and a color chart for tests                                                 |
-| `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                                      |
-| `scripts`        | The checks and graph commands described below                                                        |
+| Path             | Contents                                                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `src/main`       | Electron main process: windows, the file dialog and reading files                                                             |
+| `src/preload`    | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs                                           |
+| `src/renderer`   | React interface. It has no access to Node or files                                                                            |
+| `src/shared`     | Types, the photo reader, color math, the writers for exports, the XMP parser, the panel table and editing. Used by both sides |
+| `tests/e2e`      | Playwright tests that drive the built app. Unit tests sit next to the code they cover                                         |
+| `tests/support`  | Builds small photo files and a color chart for tests                                                                          |
+| `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                                                               |
+| `scripts`        | The checks and graph commands described below                                                                                 |
 
 Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
 
@@ -33,6 +33,8 @@ A RAW photo is then decoded: `render/useRendering.ts` in the page gets the file 
 Changes to settings live in `src/renderer/src/useEdits.ts`, which uses `src/shared/edit`: `edits.ts` keeps what differs from the file, `history.ts` does undo and redo, and `numbers.ts` writes numbers in Adobe's style. The settings of JPEG photos cannot be changed, because the app does not write photo files.
 
 Saving goes: `App.tsx` → `window.api.saveSettings()` → `src/main/photos.ts` → `src/main/xmp-file.ts` → `src/shared/xmp/write.ts`, which changes the text, and `src/main/replace-file.ts`, which swaps the file. See `docs/decisions/saving.md`.
+
+Exporting goes: `ExportDialog.tsx` → `useExport.ts` → `render/export-photo.ts`, which decodes and calculates the picture → `window.api.exportPhoto()` → `src/main/export.ts`, which adds the metadata and writes the file with the writers in `src/shared/export`. See `docs/decisions/export.md`.
 
 A folder is listed at once, and everything else about its photos is read later, a few at a time. `useLibrary.ts` keeps the order, selection and hidden photos with the functions in `src/shared/library`. `PhotoList.tsx` draws only the photos in view, and `thumbnail-cache.ts` makes their thumbnails. See `docs/decisions/folders.md`.
 
@@ -51,6 +53,8 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - `getThumbnail`: a JPEG to make a thumbnail from, by the photo's ID
 - `getPreview`: the JPEG to show for an open photo, by its ID
 - `getRaw`: the whole file of an open RAW photo, to be decoded, by its ID
+- `chooseExportFolder`: shows the folder dialog for an export
+- `exportPhoto`: writes an exported picture to that folder, with the metadata of a photo, by its ID
 - `saveSettings`: writes changed settings to the open file or the photo's sidecar, by its ID
 
 ## Rules
@@ -61,8 +65,9 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - The app never uses the network. `src/main/index.ts` blocks it, because the policy of the page does not cover workers.
 - The colors are calculated twice: in `src/shared/color/develop.ts`, which tests can check, and in `src/renderer/src/render/shaders.ts` for the graphics card. Change both together. `tests/e2e/render.test.ts` compares them.
 - Photo files are untrusted. Check every offset and size, and report damaged files with `InvalidPhotoError`. See `docs/decisions/photo-reading.md`.
-- Never show, log or pass on the coordinates of a photo. The app only says that a photo has a location.
-- Never write to a photo file, only to `.xmp` files, and only through `saveXmpFile` in `src/main/xmp-file.ts`.
+- Never show, log or pass on the coordinates of a photo. The app only says that a photo has a location. The one exception is an export for which the user chose to include it. The main process then copies it, and the page never sees it.
+- Never write to a photo file. Settings go to `.xmp` files, only through `saveXmpFile` in `src/main/xmp-file.ts`. Exports go to the folder that the user chose, only through `ExportFolder` in `src/main/export.ts`, which never replaces an open photo.
+- Exported metadata is a list of allowed tags. Never copy a whole block of it.
 - Never make up names in Adobe's namespaces.
 - Tests that save must work on copies in a temporary folder, never on `example/`. Tests that change labels start the app with their own `--user-data-dir`.
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.
@@ -77,7 +82,7 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 
 **Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". If it changes the picture, add it to `PREVIEWED` there too, otherwise it is marked. Give it a `range` to make it a slider, or mark it `optional` to hide it when missing. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
 
-**Let a setting change the picture:** read it in `lookOf`, use it in `prepareDevelop` or `developPixel`, do the same in `DEVELOP` in `shaders.ts`, and add it to `PREVIEWED` and to `SETTINGS` in `tests/e2e/render.test.ts`, which compares both calculations. See `docs/decisions/rendering.md`.
+**Let a setting change the picture:** read it in `lookOf`, use it in `prepareDevelop` or `developPixel`, do the same in `DEVELOP` in `shaders.ts`, add it to `PREVIEWED`, remove it from `src/shared/xmp/effects.ts`, and add it to `SETTINGS` in `tests/e2e/render.test.ts`, which compares both calculations. See `docs/decisions/rendering.md`.
 
 **Add an IPC call:**
 

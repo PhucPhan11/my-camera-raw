@@ -13,6 +13,9 @@ const api: Api = {
   getThumbnail: (id) => ipcRenderer.invoke(IPC.getThumbnail, id),
   getPreview: (id) => ipcRenderer.invoke(IPC.getPreview, id),
   getRaw: (id) => ipcRenderer.invoke(IPC.getRaw, id),
+  chooseExportFolder: () => ipcRenderer.invoke(IPC.chooseExportFolder),
+  exportPhoto: (folderId, photoId, picture, options) =>
+    ipcRenderer.invoke(IPC.exportPhoto, folderId, photoId, picture, options),
   saveSettings: (id, changes, mergeOutsideChanges) =>
     ipcRenderer.invoke(IPC.saveSettings, id, changes, mergeOutsideChanges)
 }

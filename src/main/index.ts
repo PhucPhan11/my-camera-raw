@@ -11,6 +11,8 @@ import {
 import {
   IPC,
   type AppInfo,
+  type ExportFolderResult,
+  type ExportResult,
   type OpenFolderResult,
   type OpenResult,
   type SaveResult
@@ -18,6 +20,7 @@ import {
 import { isSettingChanges } from '../shared/edit/validate'
 import { isLabelList } from '../shared/library/labels'
 import { isRatingChange } from '../shared/library/rating'
+import { checkPicture, ExportFolder } from './export'
 import { readLabels, writeLabels } from './labels'
 import { PHOTO_EXTENSIONS, Photos } from './photos'
 
@@ -150,6 +153,38 @@ ipcMain.handle(IPC.getThumbnail, (_event, id: string) => photos.thumbnail(id))
 ipcMain.handle(IPC.getPreview, (_event, id: string) => photos.preview(id))
 
 ipcMain.handle(IPC.getRaw, (_event, id: string) => photos.raw(id))
+
+/** Only the folder that was chosen last can be written to. */
+let exportFolder: ExportFolder | undefined
+
+ipcMain.handle(IPC.chooseExportFolder, async (event): Promise<ExportFolderResult> => {
+  const path = await choosePath(event, {
+    title: 'Export to a folder',
+    buttonLabel: 'Export here',
+    properties: ['openDirectory', 'createDirectory']
+  })
+  if (path === undefined) return { status: 'cancelled' }
+  exportFolder = new ExportFolder(path)
+  return { status: 'chosen', id: exportFolder.id, folderName: exportFolder.name }
+})
+
+ipcMain.handle(
+  IPC.exportPhoto,
+  async (
+    _event,
+    folderId: string,
+    photoId: string,
+    picture: unknown,
+    options: unknown
+  ): Promise<ExportResult> => {
+    if (!exportFolder || exportFolder.id !== folderId) throw new Error('No folder to export to')
+    const checked = checkPicture(picture, options)
+    const source = await photos.exportSource(photoId)
+    return exportFolder.save(source, checked.picture, checked.options, (path) =>
+      photos.isOpen(path)
+    )
+  }
+)
 
 ipcMain.handle(
   IPC.saveSettings,

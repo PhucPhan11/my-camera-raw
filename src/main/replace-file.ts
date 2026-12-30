@@ -13,13 +13,13 @@ const RETRY_DELAYS = [50, 100, 200, 400]
 export const backupPath = (path: string): string => `${path}.bak`
 
 /**
- * Replaces a file, or creates it. The text goes to a temporary file first, which then takes the
+ * Replaces a file, or creates it. The data goes to a temporary file first, which then takes the
  * place of the old one in a single step. A crash leaves either the old file or the new one, never
  * a damaged one. `isStillExpected` runs right before that step, and can still stop it.
  */
 export async function replaceFile(
   path: string,
-  text: string,
+  data: string | Uint8Array,
   isStillExpected: () => Promise<boolean>,
   files: Files = nodeFs
 ): Promise<boolean> {
@@ -34,7 +34,7 @@ export async function replaceFile(
   try {
     const file = await files.open(temporary, 'wx', mode)
     try {
-      await file.writeFile(text, 'utf8')
+      await file.writeFile(data, 'utf8')
       await file.sync()
     } finally {
       await file.close()
