@@ -1,6 +1,7 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { IPC, type AppInfo } from '../shared/api'
+import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
+import { IPC, type AppInfo, type OpenXmpResult } from '../shared/api'
+import { readXmpFile } from './xmp-file'
 
 function createWindow(): void {
   const window = new BrowserWindow({
@@ -39,6 +40,20 @@ ipcMain.handle(IPC.getAppInfo, (): AppInfo => ({
   name: 'My Camera Raw',
   version: app.getVersion()
 }))
+
+ipcMain.handle(IPC.openXmp, async (event): Promise<OpenXmpResult> => {
+  const options: OpenDialogOptions = {
+    title: 'Open XMP file',
+    properties: ['openFile'],
+    filters: [{ name: 'XMP sidecar', extensions: ['xmp'] }]
+  }
+  const window = BrowserWindow.fromWebContents(event.sender)
+  const { canceled, filePaths } = window
+    ? await dialog.showOpenDialog(window, options)
+    : await dialog.showOpenDialog(options)
+  const [path] = filePaths
+  return canceled || !path ? { status: 'cancelled' } : readXmpFile(path)
+})
 
 void app.whenReady().then(() => {
   createWindow()

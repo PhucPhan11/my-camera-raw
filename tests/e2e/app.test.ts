@@ -38,7 +38,7 @@ test('keeps Node out of the page', async () => {
     process: 'process' in globalThis,
     api: Object.keys((globalThis as unknown as { api: object }).api)
   }))
-  expect(reachable).toEqual({ require: false, process: false, api: ['getAppInfo'] })
+  expect(reachable).toEqual({ require: false, process: false, api: ['getAppInfo', 'openXmp'] })
 })
 
 test('blocks new windows', async () => {

@@ -2,7 +2,7 @@
 
 A desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React.
 
-It is at an early stage: the app opens a window, and reading Camera Raw settings from `.xmp` sidecar files comes next.
+It is at an early stage. For now it opens an `.xmp` sidecar file and shows its Camera Raw settings, read-only. To try it, choose **Open XMP…** and pick `example/PP_06598.xmp`.
 
 ## Requirements
 
