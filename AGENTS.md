@@ -25,7 +25,7 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 
 Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
 
-RAW photos keep their settings in a sidecar with the same name. JPEG photos keep them inside the file.
+`src/shared/photo/info.ts` reads the values of the "Photo Info" panel. RAW photos keep their settings in a sidecar with the same name. JPEG photos keep them inside the file.
 
 ### IPC calls
 
@@ -39,6 +39,7 @@ RAW photos keep their settings in a sidecar with the same name. JPEG photos keep
 - The page never sends a file path to the main process. The main process gets paths from its own dialog and gives the page random IDs, so the page cannot read arbitrary files.
 - The Content Security Policy in `src/renderer/index.html` stays strict. `electron.vite.config.ts` relaxes it for the dev server only.
 - Photo files are untrusted. Check every offset and size, and report damaged files with `InvalidPhotoError`. See `docs/decisions/photo-reading.md`.
+- Never show, log or pass on the coordinates of a photo. The app only says that a photo has a location.
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.
 - XMP values keep their original text in `raw`, so `+0.63` is shown as written.
 - A missing setting is shown as "Not set", never as `0`.

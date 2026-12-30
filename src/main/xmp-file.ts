@@ -1,13 +1,12 @@
 import { open } from 'node:fs/promises'
 import type { SettingsError } from '../shared/api'
-import { parseXmp } from '../shared/xmp/parse'
-import type { Setting } from '../shared/xmp/values'
+import { parseXmp, type XmpData } from '../shared/xmp/parse'
 
 /** Sidecars are usually a few KB, but ones with detailed masks can reach several MB. */
 export const MAX_XMP_BYTES = 50 * 1024 * 1024
 
 export type SettingsResult =
-  { ok: true; settings: Setting[] } | { ok: false; error: SettingsError | 'missing' }
+  ({ ok: true } & XmpData) | { ok: false; error: SettingsError | 'missing' }
 
 export async function readXmpFile(path: string, maxBytes = MAX_XMP_BYTES): Promise<SettingsResult> {
   let bytes: Uint8Array

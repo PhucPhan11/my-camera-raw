@@ -1,6 +1,6 @@
+import type { PhotoInfo } from './photo/info'
 import type { Orientation } from './photo/orientation'
 import type { PixelSize } from './photo/read'
-import type { XmpError } from './xmp/parse'
 import type { Setting } from './xmp/values'
 
 /** API that the preload script exposes to the renderer as `window.api`. */
@@ -17,22 +17,30 @@ export interface AppInfo {
   version: string
 }
 
-export type SettingsError = XmpError | 'too-large' | 'unreadable'
+export type SettingsError = 'invalid-xml' | 'too-large' | 'unreadable'
 
-export type OpenError = SettingsError | 'invalid-photo' | 'unsupported'
+export type OpenError = SettingsError | 'invalid-photo' | 'no-camera-raw-settings' | 'unsupported'
 
 export type SettingsState =
   | { status: 'found'; fileName: string; settings: Setting[] }
   | { status: 'none' }
   | { status: 'error'; fileName: string; error: SettingsError }
 
+export interface OpenedPhoto {
+  orientation: Orientation
+  /** Size of the preview, as stored. */
+  size: PixelSize
+  fileSize: number
+  info: PhotoInfo
+}
+
 export interface OpenedFile {
   id: string
   fileName: string
   /** `xmp` is a sidecar that was opened by itself, without a photo. */
   kind: 'raw' | 'jpeg' | 'xmp'
-  /** The preview, unless a sidecar was opened by itself. */
-  photo?: { orientation: Orientation; size: PixelSize }
+  /** Missing if a sidecar was opened by itself. */
+  photo?: OpenedPhoto
   settings: SettingsState
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import type { OpenedFile } from '../../../shared/api'
+import type { OpenedFile, OpenedPhoto } from '../../../shared/api'
 import { ORIENTATION_TRANSFORMS, swapsSides } from '../../../shared/photo/orientation'
 import type { PixelSize } from '../../../shared/photo/read'
 
@@ -12,7 +12,7 @@ export function PhotoView({
   photo: { orientation, size }
 }: {
   file: OpenedFile
-  photo: NonNullable<OpenedFile['photo']>
+  photo: OpenedPhoto
 }) {
   const preview = usePreview(file.id)
   const frame = useRef<HTMLDivElement>(null)

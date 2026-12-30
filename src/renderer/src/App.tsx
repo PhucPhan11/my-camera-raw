@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AppInfo, OpenedFile, OpenError, SettingsState } from '../../shared/api'
 import { buildPanels } from '../../shared/xmp/panels'
+import { InfoPanel } from './components/InfoPanel'
 import { PhotoView } from './components/PhotoView'
 import { SettingsPanel } from './components/SettingsPanel'
 
@@ -66,6 +67,7 @@ export function App() {
         <div className="workspace">
           {file.photo && <PhotoView key={file.id} file={file} photo={file.photo} />}
           <div className={file.photo ? 'content sidebar' : 'content'}>
+            {file.photo && <InfoPanel fileName={file.fileName} photo={file.photo} />}
             <SettingsNotice state={file.settings} />
             <Panels state={file.settings} />
           </div>

@@ -9,7 +9,7 @@ import {
   type Page
 } from '@playwright/test'
 import { cornersJpeg, cornersOf, openFile } from '../support/app'
-import { addToJpeg, buildTiff, fakeJpeg, short } from '../support/photo-files'
+import { addToJpeg, buildTiff, fakeJpeg, rational, short } from '../support/photo-files'
 
 const EXAMPLE = resolve('example/PP_06598.ARW')
 
@@ -118,6 +118,32 @@ test('fits the photo to the window, and shows and moves it at 100%', async () =>
   await frame.dblclick()
   await expect(page.getByRole('button', { name: 'Fit' })).toHaveAttribute('aria-pressed', 'true')
   expect(await overflow()).toEqual([false, false])
+})
+
+test('shows the info of a photo and warns about its location', async () => {
+  const coordinates = rational([10, 1], [20, 1], [30, 1])
+  const tags = { 0x10f: 'SONY', 0x110: 'ILCE-6400', 0x112: short(6) }
+  const exif = {
+    0x829a: rational([1, 160]),
+    0x829d: rational([4, 1]),
+    0x8827: short(2500),
+    0xa002: short(6000),
+    0xa003: short(4000)
+  }
+  await open('info.arw', buildTiff({ tags, exif, gps: { 2: coordinates }, preview: corners }))
+  const row = (label: string) => page.locator(`[data-info="${label}"] dd`)
+  await expect(row('Camera')).toHaveText('SONY ILCE-6400')
+  await expect(row('Shutter speed')).toHaveText('1/160 s')
+  await expect(row('Aperture')).toHaveText('f/4')
+  await expect(row('ISO')).toHaveText('2500')
+  // The photo is shown upright, so its size is given that way too.
+  await expect(row('Dimensions')).toHaveText('4000 × 6000')
+  await expect(row('Lens')).toHaveText('Not available')
+  await expect(page.getByRole('note')).toContainText('contains the place where it was taken')
+
+  await open('no-location.arw', buildTiff({ preview: corners }))
+  await expect(row('File')).toHaveText('no-location.arw')
+  await expect(page.getByRole('note')).toHaveCount(0)
 })
 
 test('explains missing settings, unreadable previews and damaged files', async () => {

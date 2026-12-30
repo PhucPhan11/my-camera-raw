@@ -301,3 +301,11 @@ button:disabled {
   margin-left: auto;
   color: var(--muted);
 }
+
+.warning {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  color: #ffe2b0;
+  background: #453417;
+  border-radius: 4px;
+}
