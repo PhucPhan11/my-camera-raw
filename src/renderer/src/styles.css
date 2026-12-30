@@ -170,6 +170,52 @@ button:disabled {
   font-style: italic;
 }
 
+.structure {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries > li {
+  margin: 4px 0;
+  padding: 6px 8px;
+  background: rgb(255 255 255 / 4%);
+  border-radius: 4px;
+}
+
+.entry-title,
+.entry-detail {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+}
+
+.entry-title {
+  flex-wrap: wrap;
+}
+
+.entry-title span:last-child,
+.entry-detail,
+.entries h4 {
+  color: var(--muted);
+}
+
+.entry-detail {
+  font-size: 12px;
+}
+
+.entries h4 {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .raw pre {
   max-height: 200px;
   overflow: auto;

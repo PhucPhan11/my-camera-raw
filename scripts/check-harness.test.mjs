@@ -62,7 +62,8 @@ describe('checkHarness', () => {
     expect(check()).toEqual([])
   })
 
-  it('accepts this repository', () => {
+  // It starts several Git processes, which can be slow on a busy computer.
+  it('accepts this repository', { timeout: 30_000 }, () => {
     expect(checkHarness(openRepo(resolve(import.meta.dirname, '..')))).toEqual([])
   })
 

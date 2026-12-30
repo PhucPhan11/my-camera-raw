@@ -47,6 +47,23 @@ describe('buildPanels', () => {
     ])
   })
 
+  it('shows newer settings in panels of their own', () => {
+    // ExifTool wrote this file, so its names are the documented ones.
+    const result = parseXmp(readFileSync('tests/fixtures/newer-settings.xmp', 'utf8'))
+    if (!result.ok) throw new Error(result.error)
+    const panels = buildPanels(result.settings)
+    const set = (title: string) =>
+      rowsOf(panels, title).flatMap((row) => (row.setting ? [row.name] : []))
+    expect(set('HDR')).toEqual(['HDREditMode', 'HDRMaxValue', 'SDRBrightness', 'SDRBlend'])
+    expect(set('Point Color')).toEqual(['PointColors', 'ColorVariance'])
+    expect(set('Lens Blur')).toEqual(['LensBlur'])
+    expect(set('Masks and Retouching')).toEqual(['MaskGroupBasedCorrections'])
+    expect(set('Profile and Calibration')).toContain('Look')
+    expect(set('Other')).toEqual(['HasSettings'])
+    const shown = rowsOf(panels).filter((row) => row.setting)
+    expect(shown).toHaveLength(result.settings.length)
+  })
+
   it('puts unknown settings in Other', () => {
     const rows = rowsOf(buildPanels([setting('BrandNew2030', '+3')]), 'Other')
     expect(rows).toEqual([

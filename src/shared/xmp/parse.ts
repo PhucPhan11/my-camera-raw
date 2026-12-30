@@ -1,5 +1,5 @@
 import { DOMParser, onErrorStopParsing, type Document, type Element } from '@xmldom/xmldom'
-import { convertList, convertText, type Setting } from './values'
+import { convertList, convertText, type Setting, type Structure } from './values'
 
 const CRS = 'http://ns.adobe.com/camera-raw-settings/1.0/'
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#'
@@ -7,6 +7,9 @@ const XML = 'http://www.w3.org/XML/1998/namespace'
 const DC = 'http://purl.org/dc/elements/1.1/'
 const EXIF = 'http://ns.adobe.com/exif/1.0/'
 const XMLNS = 'http://www.w3.org/2000/xmlns/'
+
+/** Real files stay far below this. Deeper data is only available as XML. */
+const MAX_DEPTH = 12
 
 export interface XmpData {
   /** Camera Raw settings. Empty if the document has none. */
@@ -77,30 +80,59 @@ function readCaption(element: Element): string {
 }
 
 function readElement(name: string, element: Element): Setting {
-  const children = childElements(element)
-  const [container] = children
-
-  if (!container && !hasDataAttributes(element)) {
+  if (isPlain(element)) {
     const raw = element.textContent ?? ''
     return { name, raw, value: convertText(raw) }
   }
+  const list = listItems(element)
+  if (list?.every(isPlain)) {
+    const items = list.map((item) => item.textContent ?? '')
+    return { name, raw: items.join('; '), value: convertList(items) }
+  }
+  const entries = (list ?? [element]).map((entry) => readStructure(entry, 1))
+  return { name, raw: element.toString(), value: { kind: 'structure', entries } }
+}
 
-  if (
-    container &&
-    children.length === 1 &&
-    (isRdf(container, 'Seq') || isRdf(container, 'Bag') || isRdf(container, 'Alt'))
-  ) {
-    const entries = childElements(container)
-    const isPlain = entries.every(
-      (entry) => childElements(entry).length === 0 && !hasDataAttributes(entry)
-    )
-    if (isPlain) {
-      const items = entries.map((entry) => entry.textContent ?? '')
-      return { name, raw: items.join('; '), value: convertList(items) }
+/** Fields can be attributes, child elements, or either of them on a nested `rdf:Description`. */
+function readStructure(element: Element, depth: number): Structure {
+  const fields: Structure = []
+  if (isPlain(element)) return [{ name: 'Value', value: element.textContent ?? '' }]
+  for (const { namespaceURI, localName, value } of element.attributes) {
+    if (localName && ![XMLNS, XML, RDF].includes(namespaceURI ?? '')) {
+      fields.push({ name: localName, value })
     }
   }
+  if (depth > MAX_DEPTH) return fields
+  for (const child of childElements(element)) {
+    const name = child.localName ?? child.nodeName
+    const list = listItems(child)
+    if (isRdf(child, 'Description')) {
+      fields.push(...readStructure(child, depth + 1))
+    } else if (isPlain(child)) {
+      fields.push({ name, value: child.textContent ?? '' })
+    } else if (list?.every(isPlain)) {
+      fields.push({ name, value: list.map((item) => item.textContent ?? '').join('; ') })
+    } else {
+      const entries = (list ?? [child]).map((entry) => readStructure(entry, depth + 1))
+      fields.push({ name, value: entries })
+    }
+  }
+  return fields
+}
 
-  return { name, raw: element.toString(), value: { kind: 'structure' } }
+/** The items if an element holds an RDF list and nothing else. */
+function listItems(element: Element): Element[] | undefined {
+  const [container, ...others] = childElements(element)
+  const isList =
+    container &&
+    others.length === 0 &&
+    (isRdf(container, 'Seq') || isRdf(container, 'Bag') || isRdf(container, 'Alt'))
+  return isList ? childElements(container) : undefined
+}
+
+/** Whether an element holds only text. */
+function isPlain(element: Element): boolean {
+  return childElements(element).length === 0 && !hasDataAttributes(element)
 }
 
 function childElements(parent: Element): Element[] {

@@ -1,0 +1,108 @@
+<?xpacket begin='﻿' id='W5M0MpCehiHzreSzNTczkc9d'?>
+<x:xmpmeta xmlns:x='adobe:ns:meta/' x:xmptk='Image::ExifTool 13.69'>
+<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>
+
+ <rdf:Description rdf:about=''
+  xmlns:crs='http://ns.adobe.com/camera-raw-settings/1.0/'>
+  <crs:ColorVariance>
+   <rdf:Seq>
+    <rdf:li>12</rdf:li>
+   </rdf:Seq>
+  </crs:ColorVariance>
+  <crs:Exposure2012>+0.50</crs:Exposure2012>
+  <crs:HDREditMode>1</crs:HDREditMode>
+  <crs:HDRMaxValue>+4.00</crs:HDRMaxValue>
+  <crs:HasSettings>True</crs:HasSettings>
+  <crs:LensBlur rdf:parseType='Resource'>
+   <crs:Active>True</crs:Active>
+   <crs:BlurAmount>50</crs:BlurAmount>
+   <crs:BokehShape>1</crs:BokehShape>
+   <crs:FocalRange>0 0 40 100</crs:FocalRange>
+   <crs:Version>1</crs:Version>
+  </crs:LensBlur>
+  <crs:Look rdf:parseType='Resource'>
+   <crs:Amount>1.000000</crs:Amount>
+   <crs:Name>Adobe Color</crs:Name>
+   <crs:Parameters rdf:parseType='Resource'>
+    <crs:ConvertToGrayscale>False</crs:ConvertToGrayscale>
+    <crs:ProcessVersion>15.4</crs:ProcessVersion>
+    <crs:Version>19.1</crs:Version>
+   </crs:Parameters>
+   <crs:SupportsAmount>false</crs:SupportsAmount>
+   <crs:UUID>B952C231111CD8E0ECCF14B86BAA7077</crs:UUID>
+  </crs:Look>
+  <crs:MaskGroupBasedCorrections>
+   <rdf:Seq>
+    <rdf:li rdf:parseType='Resource'>
+     <crs:CorrectionActive>True</crs:CorrectionActive>
+     <crs:CorrectionAmount>1.000000</crs:CorrectionAmount>
+     <crs:CorrectionMasks>
+      <rdf:Seq>
+       <rdf:li rdf:parseType='Resource'>
+        <crs:FullX>0.5</crs:FullX>
+        <crs:FullY>0.6</crs:FullY>
+        <crs:MaskActive>True</crs:MaskActive>
+        <crs:MaskBlendMode>0</crs:MaskBlendMode>
+        <crs:MaskInverted>False</crs:MaskInverted>
+        <crs:MaskName>Linear Gradient 1</crs:MaskName>
+        <crs:MaskValue>1.000000</crs:MaskValue>
+        <crs:What>Mask/Gradient</crs:What>
+        <crs:ZeroX>0.5</crs:ZeroX>
+        <crs:ZeroY>0.1</crs:ZeroY>
+       </rdf:li>
+       <rdf:li rdf:parseType='Resource'>
+        <crs:Dabs>
+         <rdf:Seq>
+          <rdf:li>d 0.1 0.2</rdf:li>
+          <rdf:li>d 0.3 0.4</rdf:li>
+         </rdf:Seq>
+        </crs:Dabs>
+        <crs:MaskActive>False</crs:MaskActive>
+        <crs:MaskName>Brush 1</crs:MaskName>
+        <crs:MaskValue>0.500000</crs:MaskValue>
+        <crs:Radius>0.06</crs:Radius>
+        <crs:What>Mask/Paint</crs:What>
+       </rdf:li>
+      </rdf:Seq>
+     </crs:CorrectionMasks>
+     <crs:CorrectionName>Sky</crs:CorrectionName>
+     <crs:CorrectionSyncID>0123</crs:CorrectionSyncID>
+     <crs:LocalDehaze>0.2</crs:LocalDehaze>
+     <crs:LocalExposure2012>-0.125000</crs:LocalExposure2012>
+     <crs:LocalTint>0</crs:LocalTint>
+     <crs:What>Correction</crs:What>
+    </rdf:li>
+    <rdf:li rdf:parseType='Resource'>
+     <crs:CorrectionActive>False</crs:CorrectionActive>
+     <crs:CorrectionAmount>0.400000</crs:CorrectionAmount>
+     <crs:CorrectionMasks>
+      <rdf:Seq>
+       <rdf:li rdf:parseType='Resource'>
+        <crs:Bottom>0.8</crs:Bottom>
+        <crs:Left>0.2</crs:Left>
+        <crs:MaskActive>True</crs:MaskActive>
+        <crs:MaskInverted>True</crs:MaskInverted>
+        <crs:MaskValue>1.000000</crs:MaskValue>
+        <crs:Right>0.8</crs:Right>
+        <crs:Top>0.2</crs:Top>
+        <crs:What>Mask/CircularGradient</crs:What>
+       </rdf:li>
+      </rdf:Seq>
+     </crs:CorrectionMasks>
+     <crs:LocalShadows2012>0.3</crs:LocalShadows2012>
+     <crs:What>Correction</crs:What>
+    </rdf:li>
+   </rdf:Seq>
+  </crs:MaskGroupBasedCorrections>
+  <crs:PointColors>
+   <rdf:Seq>
+    <rdf:li>210.5, 0.4, 0.5, 0.1, 0, 0, 0.25</rdf:li>
+   </rdf:Seq>
+  </crs:PointColors>
+  <crs:SDRBlend>0</crs:SDRBlend>
+  <crs:SDRBrightness>+10</crs:SDRBrightness>
+  <crs:Version>19.1</crs:Version>
+ </rdf:Description>
+</rdf:RDF>
+</x:xmpmeta>
+<?xpacket end='w'?>
