@@ -5,6 +5,9 @@
   --border: #3c3c3c;
   --text: #e6e6e6;
   --muted: #a3a3a3;
+  --accent: #6ea8fe;
+  --danger-bg: #4a2326;
+  --danger-text: #ffd7d9;
   font-family: 'Segoe UI', system-ui, sans-serif;
   font-size: 14px;
 }
@@ -50,4 +53,169 @@ body {
   place-content: center;
   color: var(--muted);
   text-align: center;
+}
+
+.empty p {
+  margin: 4px 0;
+}
+
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolbar button {
+  flex: none;
+  margin-left: auto;
+  padding: 6px 14px;
+  font: inherit;
+  color: var(--text);
+  background: #3a3a3a;
+  border: 1px solid #555;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.toolbar button:hover:enabled {
+  background: #464646;
+}
+
+.toolbar button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.failure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+
+/* Scrolls separately from .panels: columns in a box of fixed height overflow sideways. */
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.panels {
+  columns: 300px;
+  column-gap: 16px;
+}
+
+.panel {
+  break-inside: avoid;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.panel > summary {
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.panel h2 {
+  display: inline;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.group {
+  padding: 0 12px 12px;
+}
+
+.group h3 {
+  margin: 4px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.group dl {
+  margin: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  padding: 3px 0;
+}
+
+.row dd {
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.not-set {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.raw pre {
+  max-height: 200px;
+  overflow: auto;
+  margin: 6px 0 0;
+  font-size: 12px;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+.bar {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 6px;
+}
+
+.bar-track {
+  fill: #444;
+}
+
+.bar-fill {
+  fill: var(--accent);
+}
+
+.bar-mark {
+  fill: var(--text);
+}
+
+.curve {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 220px;
+  margin: 6px auto 0;
+}
+
+.curve-frame {
+  fill: #1b1b1b;
+  stroke: var(--border);
+}
+
+.curve-grid {
+  stroke: var(--border);
+}
+
+.curve-line {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.curve-point {
+  fill: var(--accent);
 }
