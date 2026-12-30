@@ -1,6 +1,6 @@
 /** A function through points, given as pairs in rising order of x. */
 export type Curve = (x: number) => number
-type Points = readonly (readonly [x: number, y: number])[]
+export type Points = readonly (readonly [x: number, y: number])[]
 
 /** Goes through all points and never overshoots between them (Fritsch and Carlson, 1980). */
 export function monotoneCurve(points: Points): Curve {
@@ -29,6 +29,16 @@ export function monotoneCurve(points: Points): Curve {
       m1 * t * t * (t - 1)
     )
   }
+}
+
+/**
+ * The curve of a setting. Files can have points in any order, or two at the same place. Before the
+ * first point and after the last one, it is flat.
+ */
+export function pointCurve(points: Points): Curve | undefined {
+  const sorted = [...points].sort((a, b) => a[0] - b[0])
+  const usable = sorted.filter(([x], index) => x !== sorted[index - 1]?.[0])
+  return usable.length >= 2 ? monotoneCurve(usable) : undefined
 }
 
 /**

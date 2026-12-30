@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { OpenedFile, OpenedPhoto } from '../../../shared/api'
-import { toneTable } from '../../../shared/color/develop'
+import { NEUTRAL, prepareDevelop } from '../../../shared/color/develop'
+import { lookOf } from '../../../shared/color/look'
+import type { WhitePoint } from '../../../shared/color/temperature'
 import { ORIENTATION_TRANSFORMS } from '../../../shared/photo/orientation'
+import type { Setting } from '../../../shared/xmp/values'
 import { uprightSize } from '../render/renderer'
 import { useRendering, type Rendering } from '../render/useRendering'
 import { useSize } from '../useSize'
@@ -12,7 +15,7 @@ type Preview = { url: string } | { error: true }
 
 const NOTES: Record<Rendering['status'], string> = {
   loading: 'Preview from the camera. Decoding the RAW photo…',
-  ready: 'Decoded RAW photo. Settings do not change it yet.',
+  ready: 'Settings marked ○ are not shown yet.',
   failed: 'Preview from the camera. This RAW photo cannot be decoded.'
 }
 
@@ -22,10 +25,16 @@ const NOTES: Record<Rendering['status'], string> = {
  */
 export function PhotoView({
   file,
-  photo: { orientation, size: previewSize, info }
+  photo: { orientation, size: previewSize, info },
+  settings,
+  onDecoded
 }: {
   file: OpenedFile
   photo: OpenedPhoto
+  /** The settings as they are now. */
+  settings: readonly Setting[]
+  /** Called with the light that the camera assumed. */
+  onDecoded: (asShot: WhitePoint) => void
 }) {
   const isRaw = file.kind === 'raw'
   const preview = usePreview(file.id)
@@ -35,6 +44,7 @@ export function PhotoView({
   const frameSize = useSize(frame)
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [failed, setFailed] = useState(false)
+  const [isBefore, setIsBefore] = useState(false)
   const drag = useRef<{ x: number; y: number }>(undefined)
 
   // The full size is used from the start, so that nothing moves when the photo is decoded.
@@ -49,12 +59,19 @@ export function PhotoView({
 
   const develop = useMemo(
     () =>
-      decoded && {
-        toProPhoto: decoded.profile.toProPhoto(decoded.profile.asShot),
-        tone: toneTable()
-      },
-    [decoded]
+      decoded &&
+      prepareDevelop(
+        isBefore ? NEUTRAL : lookOf(settings, decoded.profile.asShot),
+        decoded.profile
+      ),
+    [decoded, settings, isBefore]
   )
+  useBeforeKey(setIsBefore)
+
+  const asShot = decoded?.profile.asShot
+  useEffect(() => {
+    if (asShot) onDecoded(asShot)
+  }, [asShot, onDecoded])
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (zoom !== 'full' || event.button !== 0) return
@@ -140,10 +157,44 @@ export function PhotoView({
         <button type="button" aria-pressed={zoom === 'full'} onClick={() => setZoom('full')}>
           100%
         </button>
+        {decoded && (
+          <button
+            type="button"
+            className="before"
+            aria-pressed={isBefore}
+            title="Show the photo without any settings (hold B)"
+            onClick={() => setIsBefore(!isBefore)}
+          >
+            Before
+          </button>
+        )}
         {isRaw && <span>{NOTES[rendering.status]}</span>}
       </div>
     </section>
   )
+}
+
+/** Shows the photo without settings while a key is held. */
+function useBeforeKey(setIsBefore: (isBefore: boolean) => void) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const { target, type, repeat, ctrlKey, altKey, metaKey } = event
+      // The position of the key, because some keyboard layouts have another letter there.
+      if (event.code !== 'KeyB' || repeat || ctrlKey || altKey || metaKey) return
+      const isTyping = target instanceof HTMLInputElement && target.type === 'text'
+      if (!isTyping) setIsBefore(type === 'keydown')
+    }
+    const release = () => setIsBefore(false)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKey)
+    // Another window gets the key when it is released there.
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keyup', onKey)
+      window.removeEventListener('blur', release)
+    }
+  }, [setIsBefore])
 }
 
 function usePreview(id: string): Preview | undefined {

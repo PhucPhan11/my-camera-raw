@@ -69,6 +69,48 @@ function colorMixerGroup(title: string): GroupDefinition {
   }
 }
 
+/**
+ * The settings that change the picture. `lookOf` in `src/shared/color/look.ts` reads them. All
+ * others are marked, so that nobody wonders why the picture stays the same.
+ */
+export const PREVIEWED: ReadonlySet<string> = new Set([
+  'WhiteBalance',
+  'Temperature',
+  'Tint',
+  'Exposure2012',
+  'Contrast2012',
+  'Highlights2012',
+  'Shadows2012',
+  'Whites2012',
+  'Blacks2012',
+  'Vibrance',
+  'Saturation',
+  'ToneCurveName2012',
+  'ToneCurvePV2012',
+  'ToneCurvePV2012Red',
+  'ToneCurvePV2012Green',
+  'ToneCurvePV2012Blue',
+  'ParametricHighlights',
+  'ParametricLights',
+  'ParametricDarks',
+  'ParametricShadows',
+  'ParametricShadowSplit',
+  'ParametricMidtoneSplit',
+  'ParametricHighlightSplit'
+])
+
+/** These only describe the file. They would not change the picture anywhere. */
+const DESCRIPTIONS: ReadonlySet<string> = new Set([
+  'ProcessVersion',
+  'Version',
+  'HasSettings',
+  'AlreadyApplied',
+  'RawFileName'
+])
+
+/** Whether the picture ignores a setting that Camera Raw would use. */
+export const isIgnored = (name: string): boolean => !PREVIEWED.has(name) && !DESCRIPTIONS.has(name)
+
 /** Every known setting and where it is shown. Settings not listed here go to "Other". */
 export const PANELS: readonly PanelDefinition[] = [
   {
@@ -342,7 +384,12 @@ export const PANELS: readonly PanelDefinition[] = [
  * Arranges settings into panels. Every setting appears exactly once, and empty panels are left out.
  * If the settings can be edited, optional ones with a range are listed too, so they can be added.
  */
-export function buildPanels(settings: readonly Setting[], canEdit = false): Panel[] {
+export function buildPanels(
+  settings: readonly Setting[],
+  canEdit = false,
+  /** Where sliders start for this photo, by name. */
+  starts: Readonly<Record<string, number>> = {}
+): Panel[] {
   const remaining = new Map(settings.map((setting) => [setting.name, setting]))
 
   const panels: Panel[] = PANELS.map((panel) => ({
@@ -354,7 +401,7 @@ export function buildPanels(settings: readonly Setting[], canEdit = false): Pane
           const setting = remaining.get(definition.name)
           remaining.delete(definition.name)
           return setting || !definition.optional || (canEdit && definition.range)
-            ? [{ ...definition, setting }]
+            ? [{ ...definition, range: rangeOf(definition, starts), setting }]
             : []
         })
       }))
@@ -370,4 +417,12 @@ export function buildPanels(settings: readonly Setting[], canEdit = false): Pane
     panels.push({ title: 'Other', groups: [{ rows }] })
   }
   return panels.filter((panel) => panel.groups.length > 0)
+}
+
+function rangeOf(
+  { name, range }: SettingDefinition,
+  starts: Readonly<Record<string, number>>
+): Range | undefined {
+  const start = starts[name]
+  return range && start !== undefined ? { ...range, start } : range
 }

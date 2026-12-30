@@ -1,4 +1,4 @@
-import { TONE_POWER, TONE_STEPS } from '../../../shared/color/develop'
+import { LOCAL, LUMA, MAX_LIGHT, TONE_POWER, TONE_STEPS } from '../../../shared/color/develop'
 
 /** The programs for the graphics card. Each one calculates every pixel of its result. */
 
@@ -8,6 +8,9 @@ precision highp int;
 precision highp sampler2D;
 precision highp usampler2D;
 `
+
+/** Writes a number so that GLSL does not take it for an integer. */
+const float = (value: number): string => value.toFixed(4)
 
 /** One triangle that covers everything. */
 export const VERTEX = `#version 300 es
@@ -159,28 +162,101 @@ void main() {
   result = vec4(sum.rgb / sum.a, 1.0);
 }`
 
+/**
+ * The next three programs find the brightness around each pixel, for Highlights and Shadows. A
+ * plain blur would make bright seams along edges. This is a guided filter (He and others, 2010):
+ * it blurs small details, and keeps edges with a difference of more than about half a stop.
+ */
+export const BRIGHTNESS = `${HEAD}
+uniform sampler2D photo;
+uniform vec3 toLuma;
+out vec2 result;
+
+void main() {
+  vec3 c = texelFetch(photo, ivec2(gl_FragCoord.xy), 0).rgb;
+  float stops = log2(max(dot(c, toLuma), 1e-6));
+  result = vec2(stops, stops * stops);
+}`
+
+/** The average along one direction. Running it twice gives the average of a square. */
+export const BLUR = `${HEAD}
+uniform sampler2D source;
+uniform vec2 direction;
+uniform float radius;
+out vec2 result;
+
+void main() {
+  ivec2 last = textureSize(source, 0) - 1;
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 way = ivec2(direction);
+  int reach = int(radius);
+  vec2 sum = vec2(0.0);
+  for (int i = -reach; i <= reach; i++) {
+    sum += texelFetch(source, clamp(p + i * way, ivec2(0), last), 0).rg;
+  }
+  result = sum / float(2 * reach + 1);
+}`
+
+/** For each place, how much of a pixel's own brightness to keep, and what to add to it. */
+export const GUIDE = `${HEAD}
+uniform sampler2D source;
+out vec2 result;
+
+void main() {
+  vec2 mean = texelFetch(source, ivec2(gl_FragCoord.xy), 0).rg;
+  float variance = max(0.0, mean.g - mean.r * mean.r);
+  float keep = variance / (variance + 0.15);
+  result = vec2(keep, mean.r * (1.0 - keep));
+}`
+
 /** The same steps as `developPixel` in `src/shared/color/develop.ts`. Change both together. */
 export const DEVELOP = `${HEAD}
 uniform sampler2D view;
 uniform sampler2D tone;
+uniform sampler2D guide;
+/** Where a pixel of the view is in the guide, from 0 to 1. */
+uniform vec2 origin;
+uniform vec2 right;
+uniform vec2 down;
 uniform mat3 toProPhoto;
 uniform mat3 toScreen;
+uniform vec3 toLuma;
+uniform float exposure;
+uniform float highlights;
+uniform float shadows;
+uniform float vibrance;
+uniform float saturation;
 out vec4 result;
 
-float lookUp(float light) {
-  float at = pow(clamp(light, 0.0, 1.0), 1.0 / ${TONE_POWER.toFixed(1)}) * ${(TONE_STEPS - 1).toFixed(1)};
+const vec3 LUMA = vec3(${LUMA.map((value) => value.toFixed(8)).join(', ')});
+
+float lookUp(float light, int curve) {
+  float at = pow(clamp(light / ${float(MAX_LIGHT)}, 0.0, 1.0), 1.0 / ${float(TONE_POWER)}) * ${float(TONE_STEPS - 1)};
   int index = min(${TONE_STEPS - 2}, int(at));
-  float from = texelFetch(tone, ivec2(index, 0), 0).r;
-  float to = texelFetch(tone, ivec2(index + 1, 0), 0).r;
-  return pow(mix(from, to, at - float(index)), ${TONE_POWER.toFixed(1)});
+  float from = texelFetch(tone, ivec2(index, curve), 0).r;
+  float to = texelFetch(tone, ivec2(index + 1, curve), 0).r;
+  return pow(mix(from, to, at - float(index)), ${float(TONE_POWER)});
 }
 
 vec3 applyTone(vec3 c) {
   float high = max(c.r, max(c.g, c.b));
   float low = min(c.r, min(c.g, c.b));
-  float newHigh = lookUp(high);
-  float newLow = lookUp(low);
+  float newHigh = lookUp(high, 0);
+  float newLow = lookUp(low, 0);
   return newLow + (c - low) * (high > low ? (newHigh - newLow) / (high - low) : 0.0);
+}
+
+float localStops(float area) {
+  float high = smoothstep(${float(LOCAL.highlights.from)}, ${float(LOCAL.highlights.to)}, area);
+  float low = 1.0 - smoothstep(${float(LOCAL.shadows.from)}, ${float(LOCAL.shadows.to)}, area);
+  return highlights * ${float(LOCAL.highlights.stops)} * high + shadows * ${float(LOCAL.shadows.stops)} * low;
+}
+
+vec3 applySaturation(vec3 c) {
+  float high = max(c.r, max(c.g, c.b));
+  float current = high > 0.0 ? 1.0 - min(c.r, min(c.g, c.b)) / high : 0.0;
+  float factor = (1.0 + saturation) * (1.0 + vibrance * 0.8 * (1.0 - current));
+  return max(mix(vec3(dot(c, LUMA)), c, factor), 0.0);
 }
 
 vec3 encode(vec3 light) {
@@ -189,10 +265,16 @@ vec3 encode(vec3 light) {
 }
 
 void main() {
-  ivec2 size = textureSize(view, 0);
-  ivec2 p = ivec2(gl_FragCoord.xy);
   // The first row of the view is at the top, and the first row of the screen at the bottom.
-  vec3 c = texelFetch(view, ivec2(p.x, size.y - 1 - p.y), 0).rgb;
-  c = applyTone(max(toProPhoto * c, 0.0));
-  result = vec4(encode(toScreen * c), 1.0);
+  ivec2 p = ivec2(gl_FragCoord.x, float(textureSize(view, 0).y) - gl_FragCoord.y);
+  vec3 c = texelFetch(view, p, 0).rgb;
+
+  vec2 place = origin + (float(p.x) + 0.5) * right + (float(p.y) + 0.5) * down;
+  vec2 around = texture(guide, place).rg;
+  float area = around.r * log2(max(dot(c, toLuma), 1e-6)) + around.g;
+  float gain = exp2(exposure + localStops(area + exposure));
+
+  c = applyTone(max(toProPhoto * c * gain, 0.0));
+  c = vec3(lookUp(c.r, 1), lookUp(c.g, 2), lookUp(c.b, 3));
+  result = vec4(encode(toScreen * applySaturation(c)), 1.0);
 }`

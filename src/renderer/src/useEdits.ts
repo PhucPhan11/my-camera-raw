@@ -23,7 +23,7 @@ export interface EditActions {
 const DOUBLE_CLICK = { time: 500, distance: 5 }
 
 /** Keeps the changes to the settings of the open file. `settings` are the ones in the file. */
-export function useEdits(settings: readonly Setting[]) {
+export function useEdits(settings: readonly Setting[], asShot?: Edits) {
   const [history, setHistory] = useState(EMPTY_HISTORY)
   /** The edits that the file already has. Undo still works after saving. */
   const [saved, setSaved] = useState(NOTHING)
@@ -45,7 +45,7 @@ export function useEdits(settings: readonly Setting[]) {
   )
 
   const edits = history.present
-  const complete = useMemo(() => completeEdits(settings, edits), [settings, edits])
+  const complete = useMemo(() => completeEdits(settings, edits, asShot), [settings, edits, asShot])
   return {
     actions,
     /** The settings as they are now. */

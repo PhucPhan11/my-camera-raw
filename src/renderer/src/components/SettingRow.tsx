@@ -1,4 +1,4 @@
-import type { PanelRow } from '../../../shared/xmp/panels'
+import { isIgnored, type PanelRow } from '../../../shared/xmp/panels'
 import type { EditActions } from '../useEdits'
 import { CurveEditor } from './CurveEditor'
 import { CurveGraph } from './CurveGraph'
@@ -12,9 +12,11 @@ export interface RowProps {
   actions?: EditActions
   isChanged: boolean
   canReset: boolean
+  /** Whether to mark settings that do not change the picture. */
+  showIgnored: boolean
 }
 
-export function SettingRow({ row, actions, isChanged, canReset }: RowProps) {
+export function SettingRow({ row, actions, isChanged, canReset, showIgnored }: RowProps) {
   const { label, name, range, setting } = row
   const isCurve = /^ToneCurvePV2012/.test(name)
   const curve = setting?.value.kind === 'curve' ? setting.value.points : undefined
@@ -27,6 +29,12 @@ export function SettingRow({ row, actions, isChanged, canReset }: RowProps) {
     >
       <dt title={name} onDoubleClick={() => canReset && actions?.reset(name)}>
         {label}
+        {showIgnored && isIgnored(name) && (
+          <span className="ignored" title="Does not change the picture in this app yet">
+            <span aria-hidden="true">○</span>
+            <span className="visually-hidden"> (no preview)</span>
+          </span>
+        )}
         {isChanged && <span className="visually-hidden"> (changed)</span>}
       </dt>
       <dd className={actions && (range || row.names || isCurve) ? 'control' : undefined}>

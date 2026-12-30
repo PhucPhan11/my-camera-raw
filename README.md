@@ -2,7 +2,7 @@
 
 A desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React.
 
-It is at an early stage. For now it opens ARW and JPEG photos, or a folder of them as a grid, and shows them beside their photo info and Camera Raw settings. ARW photos are decoded on the graphics card, and look close to the camera's own JPEG. You can change the settings, with undo and redo, and save them to the `.xmp` file beside the photo. They do not change the picture yet.
+It is at an early stage. For now it opens ARW and JPEG photos, or a folder of them as a grid, and shows them beside their photo info and Camera Raw settings. ARW photos are decoded on the graphics card, and look close to the camera's own JPEG. You can change the settings, with undo and redo, and save them to the `.xmp` file beside the photo. White balance, tone, curve, Vibrance and Saturation change the picture of an ARW photo at once. Settings that do not are marked with ○. Hold B to see the photo without any settings.
 
 In a folder you can rate photos with the keys 1 to 5, label them with 6 to 9, and filter by both. Ratings and labels are saved at once, in the `.xmp` file.
 

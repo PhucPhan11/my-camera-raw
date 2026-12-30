@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildPanels, PANELS, type Panel } from './panels'
+import { buildPanels, isIgnored, PANELS, type Panel } from './panels'
 import { parseXmp } from './parse'
 import { convertText, type Setting } from './values'
 
@@ -82,5 +82,17 @@ describe('buildPanels', () => {
     expect(find('Dehaze')).toBeDefined()
     expect(find('Dehaze')?.setting).toBeUndefined()
     expect(find('GrainSize')).toBeUndefined()
+  })
+
+  it('starts sliders where the photo says, without changing the table', () => {
+    const start = (starts?: Record<string, number>) =>
+      rowsOf(buildPanels([], true, starts)).find(({ name }) => name === 'Temperature')?.range?.start
+    expect(start({ Temperature: 4200 })).toBe(4200)
+    expect(start()).toBe(5500)
+  })
+
+  it('marks what the picture ignores, but not what only describes the file', () => {
+    expect(['Exposure2012', 'ProcessVersion'].map(isIgnored)).toEqual([false, false])
+    expect(['Dehaze', 'CropTop', 'BrandNew2030'].map(isIgnored)).toEqual([true, true, true])
   })
 })
