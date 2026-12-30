@@ -108,10 +108,26 @@ describe('XMP forms', () => {
     )
     expect(Object.keys(settings)).toEqual(['Tint', 'Look', 'Masks', 'Point'])
     expect(settings['Tint']?.raw).toBe('+7')
-    for (const name of ['Look', 'Masks', 'Point']) {
-      expect(settings[name]?.value).toEqual({ kind: 'structure' })
+    const entriesOf = (name: string) => {
+      const value = settings[name]?.value
+      return value?.kind === 'structure' ? value.entries : undefined
     }
+    expect(entriesOf('Look')).toEqual([
+      [
+        { name: 'Name', value: 'Vivid' },
+        { name: 'Tint', value: '+99' }
+      ]
+    ])
+    expect(entriesOf('Masks')).toEqual([[{ name: 'Amount', value: '1' }]])
+    expect(entriesOf('Point')).toEqual([[{ name: 'X', value: '1' }]])
     expect(settings['Look']?.raw).toContain('Vivid')
+  })
+
+  it('stops reading at a safe depth', () => {
+    const deep = `${'<crs:A crs:B="1">'.repeat(5000)}${'</crs:A>'.repeat(5000)}`
+    const settings = settingsOf(xmp(`<rdf:Description>${deep}</rdf:Description>`))
+    expect(settings['A']?.raw).toContain('crs:B="1"')
+    expect(JSON.stringify(settings['A']?.value).length).toBeLessThan(2000)
   })
 
   it('distinguishes a missing setting from zero', () => {

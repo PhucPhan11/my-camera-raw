@@ -6,13 +6,16 @@ export type SettingValue =
   | { kind: 'text' }
   | { kind: 'curve'; points: CurvePoint[] }
   | { kind: 'list'; items: string[] }
-  /** Nested data such as masks. It is not interpreted; `raw` holds its XML. */
-  | { kind: 'structure' }
+  /** Nested data such as masks: one entry for a single structure, or one for each list item. */
+  | { kind: 'structure'; entries: Structure[] }
+
+/** The fields of one piece of nested data, in the order of the file. */
+export type Structure = { name: string; value: string | Structure[] }[]
 
 export interface Setting {
   /** Property name without its namespace prefix, for example `Exposure2012`. */
   name: string
-  /** The value exactly as written in the file. */
+  /** The value exactly as written in the file. For nested data, its XML. */
   raw: string
   value: SettingValue
 }

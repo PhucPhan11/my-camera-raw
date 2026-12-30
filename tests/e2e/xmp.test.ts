@@ -83,6 +83,21 @@ test('shows the settings of the example in their panels', async () => {
   expect(errors).toEqual([])
 })
 
+test('shows masks and other newer settings as readable entries', async () => {
+  await openXmp(resolve('tests/fixtures/newer-settings.xmp'))
+  await expect(panel('HDR').locator('[data-setting="HDREditMode"] dd')).toHaveText('On')
+  const masks = panel('Masks and Retouching')
+  await expect(masks.getByText('Sky', { exact: true })).toBeVisible()
+  await expect(masks.getByText('Circular Gradient · On · Amount 1')).toBeVisible()
+  await expect(masks.getByText('Paint · Off · Amount 0.5')).toBeVisible()
+  // The XML is still there, for anything that the entries leave out.
+  await masks.getByText('Show XML').click()
+  await expect(masks.locator('pre')).toContainText('CorrectionSyncID')
+  await expect(
+    panel('Profile and Calibration').getByText('Adobe Color', { exact: true })
+  ).toBeVisible()
+})
+
 test('explains why a file cannot be shown', async () => {
   const broken = join(folder, 'broken.xmp')
   const unrelated = join(folder, 'unrelated.xmp')

@@ -96,6 +96,28 @@ export const PANELS: readonly PanelDefinition[] = [
     ]
   },
   {
+    title: 'HDR',
+    groups: [
+      {
+        settings: [
+          { name: 'HDREditMode', label: 'HDR editing', names: ON_OFF, optional: true },
+          optional('HDRMaxValue', 'Limit')
+        ]
+      },
+      {
+        title: 'Preview for SDR Display',
+        settings: [
+          optional('SDRBrightness', 'Brightness'),
+          optional('SDRContrast', 'Contrast'),
+          optional('SDRHighlights', 'Highlights'),
+          optional('SDRShadows', 'Shadows'),
+          optional('SDRWhites', 'Whites'),
+          optional('SDRBlend', 'Blend')
+        ]
+      }
+    ]
+  },
+  {
     title: 'Tone Curve',
     groups: [
       {
@@ -119,6 +141,14 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     title: 'Color Mixer',
     groups: [colorMixerGroup('Hue'), colorMixerGroup('Saturation'), colorMixerGroup('Luminance')]
+  },
+  {
+    title: 'Point Color',
+    groups: [
+      {
+        settings: [optional('PointColors', 'Colors'), optional('ColorVariance', 'Variance')]
+      }
+    ]
   },
   {
     title: 'Color Grading',
@@ -212,6 +242,10 @@ export const PANELS: readonly PanelDefinition[] = [
     ]
   },
   {
+    title: 'Lens Blur',
+    groups: [{ settings: [optional('LensBlur', 'Lens Blur')] }]
+  },
+  {
     title: 'Effects',
     groups: [
       {
@@ -240,12 +274,28 @@ export const PANELS: readonly PanelDefinition[] = [
     ]
   },
   {
+    title: 'Masks and Retouching',
+    groups: [
+      {
+        settings: [
+          optional('MaskGroupBasedCorrections', 'Masks'),
+          // Older versions stored each kind of mask separately.
+          optional('GradientBasedCorrections', 'Linear gradients'),
+          optional('CircularGradientBasedCorrections', 'Radial gradients'),
+          optional('PaintBasedCorrections', 'Brushes'),
+          optional('RetouchAreas', 'Spots')
+        ]
+      }
+    ]
+  },
+  {
     title: 'Profile and Calibration',
     groups: [
       {
         title: 'Profile',
         settings: [
           { name: 'CameraProfile', label: 'Profile' },
+          optional('Look', 'Look'),
           { name: 'ProcessVersion', label: 'Process version' },
           { name: 'Version', label: 'Camera Raw version' }
         ]
@@ -266,20 +316,22 @@ export const PANELS: readonly PanelDefinition[] = [
   }
 ]
 
-/** Arranges settings into panels. Every setting appears exactly once. */
+/** Arranges settings into panels. Every setting appears exactly once. Empty panels are left out. */
 export function buildPanels(settings: readonly Setting[]): Panel[] {
   const remaining = new Map(settings.map((setting) => [setting.name, setting]))
 
   const panels: Panel[] = PANELS.map((panel) => ({
     title: panel.title,
-    groups: panel.groups.map((group) => ({
-      title: group.title,
-      rows: group.settings.flatMap((definition): PanelRow[] => {
-        const setting = remaining.get(definition.name)
-        remaining.delete(definition.name)
-        return setting || !definition.optional ? [{ ...definition, setting }] : []
-      })
-    }))
+    groups: panel.groups
+      .map((group) => ({
+        title: group.title,
+        rows: group.settings.flatMap((definition): PanelRow[] => {
+          const setting = remaining.get(definition.name)
+          remaining.delete(definition.name)
+          return setting || !definition.optional ? [{ ...definition, setting }] : []
+        })
+      }))
+      .filter((group) => group.rows.length > 0)
   }))
 
   if (remaining.size > 0) {
@@ -290,5 +342,5 @@ export function buildPanels(settings: readonly Setting[]): Panel[] {
     }))
     panels.push({ title: 'Other', groups: [{ rows }] })
   }
-  return panels
+  return panels.filter((panel) => panel.groups.length > 0)
 }

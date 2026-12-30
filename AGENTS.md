@@ -13,15 +13,16 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 
 ## Project layout
 
-| Path            | Contents                                                                              |
-| --------------- | ------------------------------------------------------------------------------------- |
-| `src/main`      | Electron main process: windows, the file dialog and reading files                     |
-| `src/preload`   | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs   |
-| `src/renderer`  | React interface. It has no access to Node or files                                    |
-| `src/shared`    | Types, the photo reader, the XMP parser and the panel table. Used by both sides       |
-| `tests/e2e`     | Playwright tests that drive the built app. Unit tests sit next to the code they cover |
-| `tests/support` | Builds small photo files for tests                                                    |
-| `scripts`       | The checks and graph commands described below                                         |
+| Path             | Contents                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------- |
+| `src/main`       | Electron main process: windows, the file dialog and reading files                     |
+| `src/preload`    | Exposes the typed `window.api` to the page. Built as CommonJS, as the sandbox needs   |
+| `src/renderer`   | React interface. It has no access to Node or files                                    |
+| `src/shared`     | Types, the photo reader, the XMP parser and the panel table. Used by both sides       |
+| `tests/e2e`      | Playwright tests that drive the built app. Unit tests sit next to the code they cover |
+| `tests/support`  | Builds small photo files for tests                                                    |
+| `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                       |
+| `scripts`        | The checks and graph commands described below                                         |
 
 Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
 
@@ -49,7 +50,7 @@ Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.t
 
 ## How to
 
-**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". Give it a `range` for a bar, or mark it `optional` to hide it when missing.
+**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". Give it a `range` for a bar, or mark it `optional` to hide it when missing. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
 
 **Add an IPC call:**
 
