@@ -23,6 +23,13 @@ An XMP file can hold data that this app does not know, such as masks, history or
 - Files with a document type are refused. Real XMP files have none.
 - JPEG photos keep their settings inside the photo, so they cannot be saved.
 
+## Ratings and labels
+
+- They are saved at once, without a Save button. They do not depend on the rest of the file, so they are added to whatever version is there, and nobody is asked.
+- If that photo is open, saving its settings afterwards still notices changes by other programs.
+- Labels are stored by name, as other programs do. After renaming a label in this app, photos keep the old name and are found under "other labels".
+- Photos in JPEG files keep their ratings inside the photo, so they can be shown but not changed.
+
 ## Limits
 
 - The check in step 6 and the rename are two steps. Another program could save in between, within a few milliseconds.

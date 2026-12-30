@@ -1,4 +1,6 @@
 import type { PhotoInfo } from './photo/info'
+import type { Label } from './library/labels'
+import type { RatingChange } from './library/rating'
 import type { Orientation } from './photo/orientation'
 import type { PixelSize } from './photo/read'
 import type { SettingChanges } from './edit/validate'
@@ -13,8 +15,13 @@ export interface Api {
   openFolder(): Promise<OpenFolderResult>
   /** Opens a photo of the open folder, by its ID. */
   openPhoto(id: string): Promise<OpenResult>
-  /** What is needed to sort photos of the open folder. Ask for a few at a time. */
+  /** What is needed to sort and filter photos of the open folder. Ask for a few at a time. */
   getSummaries(ids: readonly string[]): Promise<PhotoSummary[]>
+  /** Saves a rating or a label for photos of the open folder. Every photo has its own result. */
+  ratePhotos(ids: readonly string[], change: RatingChange): Promise<RatingResult[]>
+  /** The color labels to choose from. They are a setting of this app. */
+  getLabels(): Promise<Label[]>
+  setLabels(labels: readonly Label[]): Promise<void>
   /** A JPEG to make a thumbnail from. It can be much larger than a thumbnail. */
   getThumbnail(id: string): Promise<{ jpeg: Uint8Array; orientation: Orientation }>
   /** The JPEG to show for an open photo, by the ID from `openFile`. */
@@ -75,8 +82,19 @@ export interface ListedPhoto {
 
 export interface PhotoSummary {
   id: string
+  /** Stars from 0 to 5, or -1 for a rejected photo. Missing if the photo is not rated. */
+  rating?: number
+  /** The name of the color label. */
+  label?: string
   /** Local time where the photo was taken: `2026-12-27 14:23:17`. */
   capturedAt?: string
+}
+
+export interface RatingResult {
+  /** The photo as it is now. */
+  summary: PhotoSummary
+  /** `jpeg`: ratings of JPEG photos are inside the photo, which the app never writes to. */
+  error?: SaveError | 'changed-outside' | 'jpeg'
 }
 
 export type OpenFolderResult =
@@ -108,6 +126,9 @@ export const IPC = {
   openPhoto: 'photo:open',
   getSummaries: 'photo:get-summaries',
   getThumbnail: 'photo:get-thumbnail',
+  ratePhotos: 'photo:rate',
+  getLabels: 'labels:get',
+  setLabels: 'labels:set',
   getPreview: 'photo:get-preview',
   saveSettings: 'file:save-settings'
 } as const

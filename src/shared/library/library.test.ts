@@ -72,12 +72,12 @@ describe('layout', () => {
 
   it('draws only a small part of a long grid', () => {
     const grid = layOut('grid', 500, view)
-    expect(grid).toMatchObject({ columns: 5, cell: { width: 200, height: 170 } })
-    expect(grid.total.height).toBe(100 * 170)
+    expect(grid).toMatchObject({ columns: 5, cell: { width: 200, height: 186 } })
+    expect(grid.total.height).toBe(100 * 186)
     expect(visibleRange(grid, 500, 0, view)).toEqual({ start: 0, end: 30 })
-    expect(visibleRange(grid, 500, 50 * 170, view)).toEqual({ start: 240, end: 280 })
+    expect(visibleRange(grid, 500, 50 * 186, view)).toEqual({ start: 240, end: 280 })
     expect(visibleRange(grid, 500, 1e6, view)).toEqual({ start: 500, end: 500 })
-    expect(positionOf(7, grid)).toEqual({ x: 400, y: 170 })
+    expect(positionOf(7, grid)).toEqual({ x: 400, y: 186 })
   })
 
   it('draws only a small part of a filmstrip', () => {

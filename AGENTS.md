@@ -34,13 +34,18 @@ Saving goes: `App.tsx` → `window.api.saveSettings()` → `src/main/photos.ts` 
 
 A folder is listed at once, and everything else about its photos is read later, a few at a time. `useLibrary.ts` keeps the order, selection and hidden photos with the functions in `src/shared/library`. `PhotoList.tsx` draws only the photos in view, and `thumbnail-cache.ts` makes their thumbnails. See `docs/decisions/folders.md`.
 
+Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves them at once with `saveXmpFile`, on top of whatever is in the file. A label is only a name in the file. Its color is a setting of this app, see `src/main/labels.ts`. `src/shared/library/arrange.ts` filters and sorts.
+
 ### IPC calls
 
 - `getAppInfo`: name and version of the app
 - `openFile`: shows the file dialog, then opens the chosen photo or sidecar
 - `openFolder`: shows the folder dialog, then lists the photos of the chosen folder
 - `openPhoto`: opens a photo of the open folder, by its ID
-- `getSummaries`: capture times of photos of the open folder, by their IDs
+- `getSummaries`: capture times, ratings and labels of photos of the open folder, by their IDs
+- `ratePhotos`: saves a rating or a label for photos of the open folder, by their IDs
+- `getLabels`: the names and colors of the labels, a setting of this app
+- `setLabels`: changes them
 - `getThumbnail`: a JPEG to make a thumbnail from, by the photo's ID
 - `getPreview`: the JPEG to show for an open photo, by its ID
 - `saveSettings`: writes changed settings to the open file or the photo's sidecar, by its ID
@@ -54,7 +59,7 @@ A folder is listed at once, and everything else about its photos is read later, 
 - Never show, log or pass on the coordinates of a photo. The app only says that a photo has a location.
 - Never write to a photo file, only to `.xmp` files, and only through `saveXmpFile` in `src/main/xmp-file.ts`.
 - Never make up names in Adobe's namespaces.
-- Tests that save must work on copies in a temporary folder, never on `example/`.
+- Tests that save must work on copies in a temporary folder, never on `example/`. Tests that change labels start the app with their own `--user-data-dir`.
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.
 - XMP values keep their original text in `raw`, so `+0.63` is shown as written.
 - One action, such as a whole drag, is one step to undo. `useEdits.ts` counts actions, so components only call `set` and `reset`.

@@ -1,17 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AppInfo, OpenedFile, OpenError, SaveError, SettingsState } from '../../shared/api'
+import type {
+  AppInfo,
+  OpenedFile,
+  OpenError,
+  RatingResult,
+  SaveError,
+  SettingsState
+} from '../../shared/api'
 import type { Edits } from '../../shared/edit/edits'
+import type { Label } from '../../shared/library/labels'
+import type { RatingChange } from '../../shared/library/rating'
 import type { Selection } from '../../shared/library/selection'
 import { buildPanels } from '../../shared/xmp/panels'
 import type { Setting } from '../../shared/xmp/values'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { InfoPanel } from './components/InfoPanel'
+import { LabelsDialog } from './components/LabelsDialog'
 import { LibraryBar } from './components/LibraryBar'
 import { PhotoList } from './components/PhotoList'
 import { PhotoView } from './components/PhotoView'
 import { SettingsPanel } from './components/SettingsPanel'
 import { useEdits } from './useEdits'
-import { useLibrary } from './useLibrary'
+import { useLibrary, type ViewChange } from './useLibrary'
 
 const ERROR_MESSAGES: Record<OpenError, string> = {
   'invalid-xml': 'It is not valid XML. The file may be damaged or incomplete.',
@@ -54,8 +64,12 @@ export function App() {
   const [isSaving, setIsSaving] = useState(false)
   const [question, setQuestion] = useState<Question>()
   const [view, setView] = useState<'photo' | 'grid'>('photo')
+  const [isEditingLabels, setIsEditingLabels] = useState(false)
+  /** Ratings that are being saved. */
+  const [ratingCount, setRatingCount] = useState(0)
   const library = useLibrary()
-  const isGrid = view === 'grid' && library.folder !== undefined
+  const hasFolder = library.folder !== undefined
+  const isGrid = view === 'grid' && hasFolder
   /** Counts requests to open a photo, so that only the newest one is shown. */
   const requests = useRef(0)
   /** The open file, for work that ends after another file was opened. */
@@ -231,26 +245,79 @@ export function App() {
     })
   }
 
-  function hideSelected() {
-    const { hidden, selection } = library.hiding()
-    changeSelection(selection, () => library.setHidden(hidden))
+  /** Changes which photos are shown, which can close the active one. */
+  function changeView(change: ViewChange) {
+    changeSelection(library.selectionAfter(change), () => library.apply(change))
   }
 
-  // The shortcut can run after a change that this render does not know yet.
-  const latest = useRef({ save, hideSelected })
+  function hideSelected() {
+    changeView({ hidden: new Set([...library.hidden, ...library.selection.selected]) })
+  }
+
+  async function rate(change: RatingChange) {
+    const ids = [...library.selection.selected]
+    if (ids.length === 0) return
+    const { folder } = library
+    setRatingCount((count) => count + 1)
+    try {
+      const results = await window.api.ratePhotos(ids, change)
+      // Another folder can be open by now.
+      if (latest.current.folder === folder) latest.current.showRatings(results)
+      setFailure(describeFailures(results))
+    } catch {
+      setFailure({ title: "Can't save the rating", message: 'Something went wrong. Try again.' })
+    } finally {
+      setRatingCount((count) => count - 1)
+    }
+  }
+
+  /** The ratings are saved already. With a filter, photos can now appear or disappear. */
+  function showRatings(results: readonly RatingResult[]) {
+    const change = { summaries: library.withResults(results) }
+    const selection = library.selectionAfter(change)
+    library.apply(change)
+    changeSelection(selection)
+  }
+
+  function rateWithKey(digit: number) {
+    if (digit <= 5) return rate({ rating: digit })
+    const name = library.labels[digit - 6]?.name
+    if (name === undefined) return
+    const isSet = [...library.selection.selected].every(
+      (id) => library.summaries.get(id)?.label === name
+    )
+    return rate({ label: isSet ? null : name })
+  }
+
+  async function saveLabels(labels: Label[]) {
+    setIsEditingLabels(false)
+    try {
+      await window.api.setLabels(labels)
+      library.setLabels(labels)
+    } catch {
+      setFailure({ title: "Can't save the labels", message: 'Something went wrong. Try again.' })
+    }
+  }
+
+  // Shortcuts and results can arrive after a change that this render does not know yet.
+  const latest = useRef({ save, hideSelected, rateWithKey, showRatings, folder: library.folder })
   useEffect(() => {
-    latest.current = { save, hideSelected }
+    latest.current = { save, hideSelected, rateWithKey, showRatings, folder: library.folder }
   })
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || question) return
+      if (event.altKey || question || isEditingLabels) return
       const field = event.target instanceof HTMLInputElement ? event.target : undefined
       const isTyping = field !== undefined && 'draft' in field.dataset
       const key = event.key.toLowerCase()
       if (!(event.ctrlKey || event.metaKey)) {
         const isControl = event.target instanceof HTMLSelectElement || field?.type === 'text'
-        if (key === 'h' && !isControl && !event.repeat) latest.current.hideSelected()
+        if (!hasFolder || isControl || event.repeat || event.shiftKey) return
+        // The position of the key, because some keyboard layouts type letters with it.
+        const digit = /^(?:Digit|Numpad)(\d)$/.exec(event.code)?.[1]
+        if (key === 'h') latest.current.hideSelected()
+        else if (digit !== undefined) void latest.current.rateWithKey(Number(digit))
         return
       }
       if (key === 's') {
@@ -268,12 +335,14 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [question, isGrid, undo, redo])
+  }, [question, isEditingLabels, hasFolder, isGrid, undo, redo])
 
   const photoList = (kind: 'grid' | 'strip') => (
     <PhotoList
       kind={kind}
       photos={library.shown}
+      summaries={library.summaries}
+      labels={library.labels}
       selection={library.selection}
       onSelect={(id, mode) => changeSelection(library.selected(id, mode))}
       onMove={(distance, extend) => changeSelection(library.moved(distance, extend))}
@@ -360,7 +429,19 @@ export function App() {
           ]}
         />
       )}
-      {isGrid ? (
+      {isEditingLabels && (
+        <LabelsDialog
+          labels={library.labels}
+          onSave={(labels) => void saveLabels(labels)}
+          onCancel={() => setIsEditingLabels(false)}
+        />
+      )}
+      {hasFolder && library.shown.length === 0 ? (
+        <section className="empty">
+          <p>No photo to show</p>
+          <p>Change the filter, or show the hidden photos.</p>
+        </section>
+      ) : isGrid ? (
         photoList('grid')
       ) : file ? (
         <div className="workspace">
@@ -389,10 +470,38 @@ export function App() {
           </p>
         </section>
       )}
-      {library.folder && <LibraryBar library={library} onHide={hideSelected} />}
-      {library.folder && !isGrid && photoList('strip')}
+      {hasFolder && (
+        <LibraryBar
+          library={library}
+          isRating={ratingCount > 0}
+          onChange={changeView}
+          onHide={hideSelected}
+          onRate={(change) => void rate(change)}
+          onEditLabels={() => setIsEditingLabels(true)}
+        />
+      )}
+      {hasFolder && !isGrid && photoList('strip')}
     </main>
   )
+}
+
+/** Explains why some photos were not rated. */
+function describeFailures(results: readonly RatingResult[]): Failure | undefined {
+  const count = (test: (error: RatingResult['error']) => boolean) =>
+    results.filter(({ error }) => test(error)).length
+  const jpegs = count((error) => error === 'jpeg')
+  const others = count((error) => error !== undefined && error !== 'jpeg')
+  if (jpegs + others === 0) return undefined
+  const messages = [
+    jpegs > 0 &&
+      `JPEG photos keep their rating inside the photo, and this app never writes to photos (${jpegs}).`,
+    others > 0 &&
+      `The .xmp file is damaged, write-protected or used by another program (${others}).`
+  ]
+  return {
+    title: `${jpegs + others} of ${results.length} photos could not be rated`,
+    message: messages.filter(Boolean).join(' ')
+  }
 }
 
 const cannotOpen = (name: string, message: string): Failure => ({
