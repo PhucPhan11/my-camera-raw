@@ -45,15 +45,18 @@ export interface Api {
   removeLogo(id: string): Promise<Logo[]>
   /** Asks for a folder to export to. The page only gets an ID for it. */
   chooseExportFolder(): Promise<ExportFolderResult>
+  /** The name that an exported photo gets if there is no such file yet. */
+  getExportName(photoId: string, options: ExportOptions, place: ExportPlace): Promise<string>
   /**
    * Writes an exported picture to the chosen folder. The main process adds the metadata, and
-   * makes the file name from the one of the photo.
+   * makes the file name.
    */
   exportPhoto(
     folderId: string,
     photoId: string,
     picture: ExportedPicture,
-    options: ExportOptions
+    options: ExportOptions,
+    place: ExportPlace
   ): Promise<ExportResult>
   /**
    * Saves settings in the open file, or in the sidecar of the open photo. If another program
@@ -146,6 +149,13 @@ export type AddLogoResult =
 export type ExportFolderResult =
   { status: 'cancelled' } | { status: 'chosen'; id: string; folderName: string }
 
+/** Which of the exported photos this is. Photos that are left out do not count. */
+export interface ExportPlace {
+  /** From 0. */
+  index: number
+  count: number
+}
+
 export interface ExportedPicture {
   /** A JPEG, or for TIFF the pixels: red, green and blue with 16 bits each, little-endian. */
   bytes: Uint8Array
@@ -195,6 +205,7 @@ export const IPC = {
   addLogo: 'logo:add',
   removeLogo: 'logo:remove',
   chooseExportFolder: 'export:choose-folder',
+  getExportName: 'export:get-name',
   exportPhoto: 'export:photo',
   saveSettings: 'file:save-settings'
 } as const

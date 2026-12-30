@@ -60,6 +60,7 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - `addLogo`: shows the file dialog, and copies the chosen picture to the logos
 - `removeLogo`: moves the copy of a logo to the recycle bin, by its ID
 - `chooseExportFolder`: shows the folder dialog for an export
+- `getExportName`: the file name that an exported photo gets, by its ID
 - `exportPhoto`: writes an exported picture to that folder, with the metadata of a photo, by its ID
 - `saveSettings`: writes changed settings to the open file or the photo's sidecar, by its ID
 

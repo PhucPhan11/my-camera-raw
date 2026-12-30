@@ -47,6 +47,7 @@ test('keeps Node out of the page', async () => {
       'chooseExportFolder',
       'exportPhoto',
       'getAppInfo',
+      'getExportName',
       'getLabels',
       'getLogo',
       'getLogos',

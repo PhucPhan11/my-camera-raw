@@ -175,6 +175,46 @@ test('exports a folder, and says what is left out', async () => {
   await finish('0 photos exported to “exported”.')
 })
 
+test('names the files as the user chose', async () => {
+  const exif = { 0x9003: '2026:12:27 14:23:17' }
+  await writeFile(join(folder, 'a.arw'), buildRaw({ ...chart, preview, exif }))
+  await writeFile(join(folder, 'b.arw'), buildRaw({ ...chart, preview, sensorTags: { 0x103: short(12345) } })) // prettier-ignore
+  await writeFile(join(folder, 'c.arw'), buildRaw({ ...chart, preview, exif }))
+  await openFolder()
+  await choose(target)
+  await page.getByRole('button', { name: 'Export…' }).click()
+  const pattern = dialog().getByLabel('File name')
+  const start = dialog().getByRole('button', { name: 'Choose folder and export…' })
+  const example = dialog().locator('.export-example output')
+  await expect(pattern).toHaveValue('{name}')
+  await expect(example).toHaveText('a.jpg')
+  await expect(dialog().getByLabel('First number')).toHaveCount(0)
+
+  await pattern.fill('{place}')
+  await expect(dialog().getByRole('alert')).toContainText('The file name cannot have {place}.')
+  await expect(example).toHaveCount(0)
+  await expect(start).toBeDisabled()
+
+  await pattern.fill('Giáng sinh: {folder} {date} {time} {n}')
+  await dialog().getByLabel('First number').fill('998')
+  await expect(example).toHaveText('Giáng sinh_ photos 2026-12-27 142317 0998.jpg')
+  await start.click()
+  // The photo that failed keeps its number, so the others have the number that was expected.
+  await expect(dialog().getByRole('listitem')).toHaveText([/^b\.arw: It cannot be decoded/])
+  await finish('2 photos exported to “exported”.')
+  const names = ['0998', '1000'].map((n) => `Giáng sinh_ photos 2026-12-27 142317 ${n}.jpg`)
+  expect((await readdir(target)).sort()).toEqual(names)
+
+  // The dialog remembers the pattern. A new one gives both photos the same name.
+  await page.getByRole('button', { name: 'Export…' }).click()
+  await expect(pattern).toHaveValue('Giáng sinh: {folder} {date} {time} {n}')
+  await pattern.fill('Same')
+  await dialog().getByLabel('If a file already exists').selectOption('replace')
+  await start.click()
+  await finish('2 photos exported to “exported”.')
+  expect((await readdir(target)).sort()).toEqual([...names, 'Same-2.jpg', 'Same.jpg'])
+})
+
 test('saves no black picture when the graphics card fails', async () => {
   await writeFile(join(folder, 'chart.arw'), raw())
   await openRaw('chart.arw')

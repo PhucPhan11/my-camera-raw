@@ -890,7 +890,8 @@ dialog h2 {
 }
 
 .export-options select,
-.export-options input[type='number'] {
+.export-options input[type='number'],
+.export-options input[type='text'] {
   min-width: 0;
   padding: 4px 6px;
   font: inherit;
@@ -902,6 +903,18 @@ dialog h2 {
 
 .export-options input:invalid {
   border-color: #d9534f;
+}
+
+/* Below the field, in the second column. */
+.export-example {
+  width: calc((100% - 12px) * 1.4 / 2.4);
+  margin: 4px 0 0 auto;
+  overflow-wrap: anywhere;
+}
+
+.export-example small {
+  display: block;
+  color: var(--muted);
 }
 
 .export-notes {
@@ -933,6 +946,7 @@ dialog h2 {
 }
 
 .export-body {
+  --preview-height: 220px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
@@ -942,6 +956,8 @@ dialog h2 {
   margin: 0 -8px;
   padding: 2px 8px;
   overflow-y: auto;
+  /* The preview stays at the top, and must not cover a field that gets the focus. */
+  scroll-padding-top: calc(var(--preview-height) + 8px);
 }
 
 .watermark h3 {
@@ -952,12 +968,12 @@ dialog h2 {
 
 /* Stays in view while the options below it are scrolled, to see what they do. */
 .watermark-preview {
-  --height: 220px;
   position: sticky;
-  top: 0;
+  /* Covers the padding too. */
+  top: -2px;
   display: grid;
   place-items: center;
-  height: var(--height);
+  height: var(--preview-height);
   color: var(--muted);
   background: #141414;
   border-radius: 4px;
@@ -965,7 +981,7 @@ dialog h2 {
 
 .watermark-preview canvas {
   max-width: 100%;
-  max-height: var(--height);
+  max-height: var(--preview-height);
 }
 
 .mark {
@@ -1056,8 +1072,8 @@ dialog h2 {
 }
 
 @media (height < 640px) {
-  .watermark-preview {
-    --height: 130px;
+  .export-body {
+    --preview-height: 130px;
   }
 }
 

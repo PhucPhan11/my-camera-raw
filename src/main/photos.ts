@@ -145,8 +145,13 @@ export class Photos {
   async exportSource(id: string): Promise<ExportSource> {
     const entry = this.entryOf(id)
     if (!isRaw(entry.path)) throw new Error('This is not a RAW photo')
-    const xmp = await readXmpOf(entry, await photoOf(entry)).catch(() => undefined)
-    return { path: entry.path, caption: xmp?.ok ? xmp.caption : undefined }
+    const photo = await photoOf(entry)
+    const xmp = await readXmpOf(entry, photo).catch(() => undefined)
+    return {
+      path: entry.path,
+      caption: xmp?.ok ? xmp.caption : undefined,
+      capturedAt: photo.info.capturedAt
+    }
   }
 
   /** Whether a file is one of the open photos, which an export must never replace. */

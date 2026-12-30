@@ -23,7 +23,7 @@ import { isSettingChanges } from '../shared/edit/validate'
 import { LOGO_EXTENSIONS } from '../shared/export/logo'
 import { isLabelList } from '../shared/library/labels'
 import { isRatingChange } from '../shared/library/rating'
-import { checkPicture, ExportFolder } from './export'
+import { checkOptions, checkPicture, checkPlace, ExportFolder, exportName } from './export'
 import { readLabels, writeLabels } from './labels'
 import { Logos } from './logos'
 import logoHt from './logos/Logo HT.png?asset'
@@ -206,19 +206,30 @@ ipcMain.handle(IPC.chooseExportFolder, async (event): Promise<ExportFolderResult
 })
 
 ipcMain.handle(
+  IPC.getExportName,
+  async (_event, photoId: string, options: unknown, place: unknown): Promise<string> =>
+    exportName(await photos.exportSource(photoId), checkOptions(options), checkPlace(place))
+)
+
+ipcMain.handle(
   IPC.exportPhoto,
   async (
     _event,
     folderId: string,
     photoId: string,
     picture: unknown,
-    options: unknown
+    options: unknown,
+    place: unknown
   ): Promise<ExportResult> => {
     if (!exportFolder || exportFolder.id !== folderId) throw new Error('No folder to export to')
-    const checked = checkPicture(picture, options)
-    const source = await photos.exportSource(photoId)
-    return exportFolder.save(source, checked.picture, checked.options, (path) =>
-      photos.isOpen(path)
+    const folder = exportFolder
+    const checked = checkOptions(options)
+    return folder.save(
+      await photos.exportSource(photoId),
+      checkPicture(picture, checked),
+      checked,
+      checkPlace(place),
+      (path) => photos.isOpen(path)
     )
   }
 )

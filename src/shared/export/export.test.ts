@@ -189,7 +189,15 @@ describe('options', () => {
       { ...DEFAULT_EXPORT, longSide: NaN },
       { ...DEFAULT_EXPORT, colorSpace: '__proto__' },
       { ...DEFAULT_EXPORT, includeLocation: 'false' },
-      { ...DEFAULT_EXPORT, existing: 'overwrite' }
+      { ...DEFAULT_EXPORT, existing: 'overwrite' },
+      { ...DEFAULT_EXPORT, namePattern: undefined },
+      { ...DEFAULT_EXPORT, namePattern: ' ' },
+      { ...DEFAULT_EXPORT, namePattern: '{path}' },
+      { ...DEFAULT_EXPORT, namePattern: ['{name}'] },
+      { ...DEFAULT_EXPORT, firstNumber: -1 },
+      { ...DEFAULT_EXPORT, firstNumber: 1.5 },
+      { ...DEFAULT_EXPORT, firstNumber: 100000 },
+      { ...DEFAULT_EXPORT, firstNumber: '1' }
     ]
     for (const value of wrong) expect(isExportOptions(value), JSON.stringify(value)).toBe(false)
   })

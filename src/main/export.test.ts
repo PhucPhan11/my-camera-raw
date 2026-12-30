@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -6,7 +6,8 @@ import { buildRaw, fakeJpeg, rational } from '../../tests/support/photo-files'
 import { DEFAULT_EXPORT, type ExportOptions } from '../shared/export/options'
 import { readPhoto } from '../shared/photo/read'
 import { sourceFromBytes } from '../shared/photo/source'
-import { checkPicture, ExportFolder } from './export'
+import type { ExportPlace } from '../shared/api'
+import { checkOptions, checkPicture, checkPlace, ExportFolder, exportName } from './export'
 import { Photos } from './photos'
 
 let root: string
@@ -32,17 +33,34 @@ beforeEach(async () => {
 
 afterEach(() => rm(root, { recursive: true, force: true }))
 
-/** Exports the RAW photo of the open folder. */
-async function save(folder: string, options: Partial<ExportOptions> = {}) {
+/** Opens the folder, and returns what an export needs to know about one of its photos. */
+async function sourceOf(name: string) {
   const opened = await photos.openFolder(photoFolder)
   if (opened.status !== 'opened') throw new Error('Not opened')
-  const id = opened.photos.find(({ fileName }) => fileName === 'IMG_1.ARW')?.id ?? ''
-  const all = { ...DEFAULT_EXPORT, ...options }
-  const picture = all.format === 'jpeg' ? JPEG : PIXELS
-  return new ExportFolder(folder).save(await photos.exportSource(id), picture, all, (path) =>
-    photos.isOpen(path)
-  )
+  return photos.exportSource(opened.photos.find(({ fileName }) => fileName === name)?.id ?? '')
 }
+
+/** Exports a photo. An `ExportFolder` is one export, and a path starts a new one. */
+async function save(
+  folder: string | ExportFolder,
+  options: Partial<ExportOptions> = {},
+  { name = 'IMG_1.ARW', place = { index: 0, count: 1 }, light = 0 } = {}
+) {
+  const all = { ...DEFAULT_EXPORT, ...options }
+  const picture = all.format === 'jpeg' ? { ...JPEG, bytes: jpegOf(light) } : PIXELS
+  const into = typeof folder === 'string' ? new ExportFolder(folder) : folder
+  return into.save(await sourceOf(name), picture, all, place, (path) => photos.isOpen(path))
+}
+
+/** A JPEG that ends with a number, to know which one it is. */
+function jpegOf(light: number): Uint8Array {
+  const bytes = fakeJpeg(24)
+  bytes[18] = light
+  return bytes
+}
+
+/** Which picture an exported file is. */
+const lightOf = async (fileName: string) => (await readFile(join(target, fileName))).at(-6)
 
 describe('ExportFolder', () => {
   it('writes a JPEG or a TIFF named after the photo, and leaves nothing else behind', async () => {
@@ -88,26 +106,128 @@ describe('ExportFolder', () => {
     expect(await readFile(join(photoFolder, 'IMG_1.JPG'), 'utf8')).toBe('the photo of the camera')
   })
 
+  it('never loses a picture when photos of one export get the same name', async () => {
+    const [first, second, third] = [1, 2, 3].map((light) => ({ light }))
+    for (const existing of ['number', 'skip', 'replace'] as const) {
+      const options = { existing, namePattern: 'Same' }
+      const folder = new ExportFolder(target)
+      const names = []
+      for (const photo of [first, second, third]) names.push(await save(folder, options, photo))
+      expect(names, existing).toEqual([
+        { status: 'saved', fileName: 'Same.jpg' },
+        { status: 'saved', fileName: 'Same-2.jpg' },
+        { status: 'saved', fileName: 'Same-3.jpg' }
+      ])
+      expect(await Promise.all(['Same.jpg', 'Same-2.jpg', 'Same-3.jpg'].map(lightOf))).toEqual([1, 2, 3]) // prettier-ignore
+      await rm(target, { recursive: true })
+      await mkdir(target)
+    }
+  })
+
+  it('replaces and skips only files from before this export', async () => {
+    await save(target, { namePattern: 'same' }, { light: 1 })
+    const replacing = new ExportFolder(target)
+    // Windows sees "Same" and "same" as one name.
+    const replace = { existing: 'replace', namePattern: 'Same' } as const
+    await save(replacing, { ...replace, namePattern: 'same' }, { light: 2 })
+    expect(await save(replacing, replace, { light: 3 })).toMatchObject({ fileName: 'Same-2.jpg' })
+    expect([await lightOf('same.jpg'), await lightOf('Same-2.jpg')]).toEqual([2, 3])
+    // The numbered file from before is not replaced either.
+    const again = new ExportFolder(target)
+    await save(again, { ...replace, namePattern: 'same' }, { light: 4 })
+    expect(await save(again, replace, { light: 5 })).toMatchObject({ fileName: 'Same-3.jpg' })
+    expect(await lightOf('Same-2.jpg')).toBe(3)
+
+    const skip = { existing: 'skip', namePattern: 'same' } as const
+    expect(await save(new ExportFolder(target), skip, { light: 6 })).toEqual({ status: 'skipped' })
+    expect(await lightOf('same.jpg')).toBe(4)
+  })
+
+  it('replaces nothing if the file was opened as a photo in the meantime', async () => {
+    await writeFile(join(target, 'IMG_1.jpg'), 'just opened')
+    let checks = 0
+    const isProtected = () => Promise.resolve(checks++ > 0)
+    const options = { ...DEFAULT_EXPORT, existing: 'replace' } as const
+    const place = { index: 0, count: 1 }
+    const source = await sourceOf('IMG_1.ARW')
+    expect(await new ExportFolder(target).save(source, JPEG, options, place, isProtected)).toEqual({
+      status: 'saved',
+      fileName: 'IMG_1-2.jpg'
+    })
+    expect(await readFile(join(target, 'IMG_1.jpg'), 'utf8')).toBe('just opened')
+  })
+
+  it('stays in its folder, whatever the pattern is', async () => {
+    const result = await save(target, { namePattern: '..\\../{folder}/{name}' })
+    expect(result).toEqual({ status: 'saved', fileName: '_.._photos_IMG_1.jpg' })
+    expect(await save(target, { namePattern: 'CON' })).toMatchObject({ fileName: '_CON.jpg' })
+    expect((await readdir(root)).sort()).toEqual(['photos', 'target'])
+  })
+
   it('reports a folder that cannot be written to', async () => {
     const missing = join(root, 'missing')
     expect(await save(missing)).toEqual({ status: 'failed', error: 'unwritable' })
   })
 })
 
-describe('checkPicture', () => {
-  it('accepts only complete pictures', () => {
-    const tiff = { ...DEFAULT_EXPORT, format: 'tiff' }
-    expect(checkPicture(JPEG, DEFAULT_EXPORT).picture).toEqual(JPEG)
-    expect(checkPicture(PIXELS, tiff).picture).toEqual(PIXELS)
-    const wrong = [
+describe('exportName', () => {
+  const PATTERN = '{folder}_{date}_{time}_{n}'
+  const nameOf = async (options: Partial<ExportOptions>, place: ExportPlace) =>
+    exportName(await sourceOf('IMG_1.ARW'), { ...DEFAULT_EXPORT, ...options }, place)
+
+  it('uses the capture time, or else the time of the file', async () => {
+    const path = join(photoFolder, 'IMG_1.ARW')
+    await utimes(path, new Date(2025, 0, 2, 3, 4, 5), new Date(2025, 0, 2, 3, 4, 5))
+    const place = { index: 0, count: 1 }
+    expect(await nameOf({ namePattern: PATTERN }, place)).toBe('photos_2025-01-02_030405_001.jpg')
+    const exif = { 0x9003: '2026:12:27 14:23:17' }
+    const options = { width: 60, height: 40, light: () => [0, 0, 0] as const, preview: fakeJpeg() }
+    await writeFile(path, buildRaw({ ...options, exif }))
+    expect(await nameOf({ namePattern: PATTERN }, place)).toBe('photos_2026-12-27_142317_001.jpg')
+  })
+
+  it('counts from the first number to the last photo', async () => {
+    const options = { namePattern: '{n}', firstNumber: 998, format: 'tiff' } as const
+    expect(await nameOf(options, { index: 0, count: 2 })).toBe('998.tif')
+    expect(await nameOf(options, { index: 0, count: 3 })).toBe('0998.tif')
+    expect(await nameOf(options, { index: 2, count: 3 })).toBe('1000.tif')
+  })
+})
+
+describe('checks of what the page sends', () => {
+  it('accept only complete pictures', () => {
+    const tiff = { ...DEFAULT_EXPORT, format: 'tiff' } as const
+    expect(checkPicture(JPEG, DEFAULT_EXPORT)).toEqual(JPEG)
+    expect(checkPicture(PIXELS, tiff)).toEqual(PIXELS)
+    const wrong: [unknown, ExportOptions][] = [
       [undefined, DEFAULT_EXPORT],
       [{}, DEFAULT_EXPORT],
       [PIXELS, DEFAULT_EXPORT],
       [{ ...PIXELS, height: 41 }, tiff],
       [{ ...PIXELS, width: -60, height: -40 }, tiff],
-      [{ ...JPEG, width: 1e9 }, DEFAULT_EXPORT],
-      [JPEG, {}]
+      [{ ...JPEG, width: 1e9 }, DEFAULT_EXPORT]
     ]
     for (const [picture, options] of wrong) expect(() => checkPicture(picture, options)).toThrow()
+  })
+
+  it('accept only options and places that make sense', () => {
+    expect(checkOptions(DEFAULT_EXPORT)).toEqual(DEFAULT_EXPORT)
+    for (const wrong of [undefined, {}, { ...DEFAULT_EXPORT, namePattern: '{path}' }]) {
+      expect(() => checkOptions(wrong)).toThrow()
+    }
+    expect(checkPlace({ index: 2, count: 3 })).toEqual({ index: 2, count: 3 })
+    for (const [index, count] of [
+      [3, 3],
+      [-1, 3],
+      [0, 0],
+      [0.5, 3],
+      [0, 1e9],
+      ['0', 3],
+      [0, NaN]
+    ]) {
+      // prettier-ignore
+      expect(() => checkPlace({ index, count })).toThrow()
+    }
+    expect(() => checkPlace(undefined)).toThrow()
   })
 })
