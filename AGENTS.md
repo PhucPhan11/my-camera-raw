@@ -1,6 +1,6 @@
 # Guide for AI coding tools
 
-My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It decodes RAW photos, and the basic settings and the tone curve change the picture. Other settings are only shown and saved. It exports the result as JPEG or TIFF.
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It decodes RAW photos, and the basic settings and the tone curve change the picture. Other settings are only shown and saved. It exports the result as JPEG or TIFF, with a logo or a text on it if the user wants.
 
 This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
 
@@ -34,7 +34,9 @@ Changes to settings live in `src/renderer/src/useEdits.ts`, which uses `src/shar
 
 Saving goes: `App.tsx` → `window.api.saveSettings()` → `src/main/photos.ts` → `src/main/xmp-file.ts` → `src/shared/xmp/write.ts`, which changes the text, and `src/main/replace-file.ts`, which swaps the file. See `docs/decisions/saving.md`.
 
-Exporting goes: `ExportDialog.tsx` → `useExport.ts` → `render/export-photo.ts`, which decodes and calculates the picture → `window.api.exportPhoto()` → `src/main/export.ts`, which adds the metadata and writes the file with the writers in `src/shared/export`. See `docs/decisions/export.md`.
+Exporting goes: `ExportDialog.tsx` → `useExport.ts` → `render/export-photo.ts`, which decodes and calculates the picture → `window.api.exportPhoto()` → `src/main/export.ts`, which adds the metadata, makes the file name and writes the file with the writers in `src/shared/export`. See `docs/decisions/export.md`.
+
+The watermark of an export is a setting of this app: `useWatermark.ts` → `src/main/watermark.ts`, and `src/main/logos.ts` for the logos. `render/marks.ts` draws the marks, and `src/shared/export/watermark.ts` places them and mixes them into the picture. `WatermarkPreview.tsx` uses the same code. `src/shared/export/names.ts` makes file names from a pattern.
 
 A folder is listed at once, and everything else about its photos is read later, a few at a time. `useLibrary.ts` keeps the order, selection and hidden photos with the functions in `src/shared/library`. `PhotoList.tsx` draws only the photos in view, and `thumbnail-cache.ts` makes their thumbnails. See `docs/decisions/folders.md`.
 
@@ -75,6 +77,9 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - Never show, log or pass on the coordinates of a photo. The app only says that a photo has a location. The one exception is an export for which the user chose to include it. The main process then copies it, and the page never sees it.
 - Never write to a photo file. Settings go to `.xmp` files, only through `saveXmpFile` in `src/main/xmp-file.ts`. Exports go to the folder that the user chose, only through `ExportFolder` in `src/main/export.ts`, which never replaces an open photo.
 - Exported metadata is a list of allowed tags. Never copy a whole block of it.
+- Draw on an exported picture only through `Marker` and `blendMarks`. The canvas of a JPEG export holds the numbers of another color space, and a TIFF export has no canvas.
+- Two photos of one export can get the same name. A file that the export wrote itself is never replaced, and never a reason to skip a photo.
+- Decode JPEG data only with `decodeStored` in `src/renderer/src/render/upright.ts`, because browsers turn it otherwise.
 - Never make up names in Adobe's namespaces.
 - Tests that save must work on copies in a temporary folder, never on `example/`. Tests that change labels start the app with their own `--user-data-dir`.
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.

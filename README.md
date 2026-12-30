@@ -8,7 +8,7 @@ In a folder you can rate photos with the keys 1 to 5, label them with 6 to 9, an
 
 The app never writes to photo files. The first time it saves an existing `.xmp` file, it keeps the original as `.xmp.bak`. It cannot save the settings or ratings of JPEG photos, because those are inside the photo. To try it, choose **Open…** and pick `example/PP_06598.ARW`, or `example/PP_06598.xmp` if you did not download the photo.
 
-**Export…** saves the edited photo, or all selected ones, as JPEG or 16-bit TIFF in sRGB or Display P3. The place where a photo was taken is left out unless you choose otherwise. Settings marked with ○, such as crop and masks, are missing in the exported picture too, and the app says so before it starts.
+**Export…** saves the edited photo, or all selected ones, as JPEG or 16-bit TIFF in sRGB or Display P3. It can draw a logo, a text or both on the pictures, with a preview, and name the files from a pattern such as `Wedding_{date}_{n}`. With a watermark, JPEG photos are exported too, but without their Camera Raw settings. The place where a photo was taken is left out unless you choose otherwise. Settings marked with ○, such as crop and masks, are missing in the exported picture too, and the app says so before it starts.
 
 ## Requirements
 
