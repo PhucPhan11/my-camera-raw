@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import type { Develop } from '../../../shared/color/develop'
 import type { PixelSize } from '../../../shared/photo/read'
-import type { View } from '../render/renderer'
+import type { View, Warnings } from '../render/renderer'
 import type { DecodedPhoto } from '../render/useRendering'
 
 /**
@@ -11,6 +11,7 @@ import type { DecodedPhoto } from '../render/useRendering'
 export function DecodedView({
   photo,
   develop,
+  warnings,
   frame,
   frameSize,
   scale,
@@ -19,6 +20,7 @@ export function DecodedView({
 }: {
   photo: DecodedPhoto
   develop: Develop
+  warnings: Warnings
   frame: RefObject<HTMLElement | null>
   frameSize: PixelSize
   /** Size of a photo pixel on the page. */
@@ -40,7 +42,7 @@ export function DecodedView({
     const view = isFit
       ? fitView(size, scale * ratio)
       : fullView(size, frameSize, { x: scrollLeft, y: scrollTop }, ratio)
-    draw(view, develop)
+    draw(view, develop, warnings)
   }
   const latest = useRef(redraw)
   useLayoutEffect(() => {

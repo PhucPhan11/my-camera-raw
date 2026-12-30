@@ -1,12 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { OpenedFile, OpenedPhoto } from '../../../shared/api'
-import { NEUTRAL, prepareDevelop } from '../../../shared/color/develop'
-import { lookOf } from '../../../shared/color/look'
-import type { WhitePoint } from '../../../shared/color/temperature'
+import type { Develop } from '../../../shared/color/develop'
 import { ORIENTATION_TRANSFORMS } from '../../../shared/photo/orientation'
-import type { Setting } from '../../../shared/xmp/values'
-import { uprightSize } from '../render/renderer'
-import { useRendering, type Rendering } from '../render/useRendering'
+import { uprightSize, type Warnings } from '../render/renderer'
+import { useRendering, type DecodedPhoto, type Rendering } from '../render/useRendering'
 import { useSize } from '../useSize'
 import { DecodedView } from './DecodedView'
 
@@ -26,15 +23,21 @@ const NOTES: Record<Rendering['status'], string> = {
 export function PhotoView({
   file,
   photo: { orientation, size: previewSize, info },
-  settings,
+  develop,
+  warnings,
+  isBefore,
+  setIsBefore,
   onDecoded
 }: {
   file: OpenedFile
   photo: OpenedPhoto
-  /** The settings as they are now. */
-  settings: readonly Setting[]
-  /** Called with the light that the camera assumed. */
-  onDecoded: (asShot: WhitePoint) => void
+  /** How to show the photo. Missing until `onDecoded` was called. */
+  develop?: Develop
+  warnings: Warnings
+  /** Whether the photo is shown without any settings. */
+  isBefore: boolean
+  setIsBefore: (isBefore: boolean) => void
+  onDecoded: (photo: DecodedPhoto) => void
 }) {
   const isRaw = file.kind === 'raw'
   const preview = usePreview(file.id)
@@ -44,7 +47,6 @@ export function PhotoView({
   const frameSize = useSize(frame)
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [failed, setFailed] = useState(false)
-  const [isBefore, setIsBefore] = useState(false)
   const drag = useRef<{ x: number; y: number }>(undefined)
 
   // The full size is used from the start, so that nothing moves when the photo is decoded.
@@ -57,21 +59,11 @@ export function PhotoView({
     : 0
   const scale = zoom === 'fit' ? fit : full
 
-  const develop = useMemo(
-    () =>
-      decoded &&
-      prepareDevelop(
-        isBefore ? NEUTRAL : lookOf(settings, decoded.profile.asShot),
-        decoded.profile
-      ),
-    [decoded, settings, isBefore]
-  )
   useBeforeKey(setIsBefore)
 
-  const asShot = decoded?.profile.asShot
   useEffect(() => {
-    if (asShot) onDecoded(asShot)
-  }, [asShot, onDecoded])
+    if (decoded) onDecoded(decoded)
+  }, [decoded, onDecoded])
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (zoom !== 'full' || event.button !== 0) return
@@ -113,6 +105,7 @@ export function PhotoView({
             <DecodedView
               photo={decoded}
               develop={develop}
+              warnings={warnings}
               frame={frame}
               frameSize={frameSize}
               scale={scale}

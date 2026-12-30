@@ -226,6 +226,8 @@ uniform float highlights;
 uniform float shadows;
 uniform float vibrance;
 uniform float saturation;
+/** 1 to mark places without details: first the dark ones, then the bright ones. */
+uniform vec2 warnings;
 out vec4 result;
 
 const vec3 LUMA = vec3(${LUMA.map((value) => value.toFixed(8)).join(', ')});
@@ -276,5 +278,12 @@ void main() {
 
   c = applyTone(max(toProPhoto * c * gain, 0.0));
   c = vec3(lookUp(c.r, 1), lookUp(c.g, 2), lookUp(c.b, 3));
-  result = vec4(encode(toScreen * applySaturation(c)), 1.0);
+  vec3 color = encode(toScreen * applySaturation(c));
+
+  // The same limits as a histogram of the stored bytes has.
+  bool isDark = any(lessThan(color, vec3(0.5 / 255.0)));
+  bool isBright = any(greaterThanEqual(color, vec3(254.5 / 255.0)));
+  if (isDark && warnings.x > 0.0) color = vec3(0.1, 0.35, 1.0);
+  if (isBright && warnings.y > 0.0) color = vec3(1.0, 0.15, 0.1);
+  result = vec4(color, 1.0);
 }`

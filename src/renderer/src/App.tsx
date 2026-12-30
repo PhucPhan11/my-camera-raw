@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AppInfo,
   OpenedFile,
@@ -7,9 +7,9 @@ import type {
   SaveError,
   SettingsState
 } from '../../shared/api'
-import type { WhitePoint } from '../../shared/color/temperature'
+import { NEUTRAL, prepareDevelop } from '../../shared/color/develop'
+import { lookOf } from '../../shared/color/look'
 import type { Edits } from '../../shared/edit/edits'
-import { formatNumber } from '../../shared/edit/numbers'
 import type { Label } from '../../shared/library/labels'
 import type { RatingChange } from '../../shared/library/rating'
 import type { Selection } from '../../shared/library/selection'
@@ -21,7 +21,10 @@ import { LabelsDialog } from './components/LabelsDialog'
 import { LibraryBar } from './components/LibraryBar'
 import { PhotoList } from './components/PhotoList'
 import { PhotoView } from './components/PhotoView'
+import { ScopePanel } from './components/ScopePanel'
 import { SettingsPanel } from './components/SettingsPanel'
+import type { Warnings } from './render/renderer'
+import { useDecoded } from './useDecoded'
 import { useEdits } from './useEdits'
 import { useLibrary, type ViewChange } from './useLibrary'
 
@@ -49,7 +52,6 @@ const FOLDER_ERRORS = {
   unreadable: 'It could not be read. Check that you have access to it.'
 }
 
-type Starts = Readonly<Record<string, number>>
 type Failure = { title: string; message: string }
 
 /**
@@ -60,8 +62,6 @@ type Question = { kind: 'discard'; proceed: () => void } | { kind: 'outside' }
 
 export function App() {
   const [info, setInfo] = useState<AppInfo>()
-  /** The light that the camera assumed. It is known when the photo is decoded. */
-  const [light, setLight] = useState<{ fileId: string; edits: Edits; starts: Starts }>()
   const [file, setFile] = useState<OpenedFile>()
   const [failure, setFailure] = useState<Failure>()
   const [isOpening, setIsOpening] = useState(false)
@@ -82,7 +82,9 @@ export function App() {
 
   const settings = file?.settings.status === 'found' ? file.settings.settings : NO_SETTINGS
   const canEdit = file !== undefined && isEditable(file)
-  const asShot = light?.fileId === file?.id ? light : undefined
+  const [decoded, onDecoded] = useDecoded(file?.id)
+  const [isBefore, setIsBefore] = useState(false)
+  const [warnings, setWarnings] = useState<Warnings>({ dark: false, bright: false })
   const {
     actions,
     current,
@@ -97,26 +99,20 @@ export function App() {
     undo,
     redo,
     clear
-  } = useEdits(settings, asShot?.edits)
+  } = useEdits(settings, decoded?.asShot)
   const panels = useMemo(
-    () => (canEdit || settings.length > 0 ? buildPanels(current, canEdit, asShot?.starts) : []),
-    [canEdit, settings, current, asShot]
+    () => (canEdit || settings.length > 0 ? buildPanels(current, canEdit, decoded?.starts) : []),
+    [canEdit, settings, current, decoded]
   )
-
-  const fileId = file?.id
-  const onDecoded = useCallback(
-    ({ temperature, tint }: WhitePoint) => {
-      if (fileId === undefined) return
-      // Camera Raw rounds them in the same way.
-      const starts = { Temperature: Math.round(temperature / 50) * 50, Tint: Math.round(tint) }
-      const edits = {
-        Temperature: String(starts.Temperature),
-        Tint: formatNumber(starts.Tint, { min: -150, max: 150 })
-      }
-      setLight({ fileId, starts, edits })
-    },
-    [fileId]
+  const profile = decoded?.photo.profile
+  const develop = useMemo(
+    () => profile && prepareDevelop(isBefore ? NEUTRAL : lookOf(current, profile.asShot), profile),
+    [profile, current, isBefore]
   )
+  const rows = useMemo(() => {
+    const all = panels.flatMap(({ groups }) => groups.flatMap(({ rows }) => rows))
+    return new Map(all.map((row) => [row.name, row]))
+  }, [panels])
 
   useEffect(() => {
     void window.api.getAppInfo().then(setInfo)
@@ -179,6 +175,7 @@ export function App() {
 
   function show(next: OpenedFile | undefined) {
     openId.current = next?.id
+    setIsBefore(false)
     setFile(next)
     clear()
   }
@@ -471,24 +468,40 @@ export function App() {
               key={file.id}
               file={file}
               photo={file.photo}
-              settings={current}
+              develop={develop}
+              warnings={warnings}
+              isBefore={isBefore}
+              setIsBefore={setIsBefore}
               onDecoded={onDecoded}
             />
           )}
-          <div className={file.photo ? 'content sidebar' : 'content'}>
-            {file.photo && <InfoPanel fileName={file.fileName} photo={file.photo} />}
-            <SettingsNotice file={file} />
-            <div className="panels">
-              {panels.map((panel) => (
-                <SettingsPanel
-                  key={panel.title}
-                  panel={panel}
-                  actions={canEdit ? actions : undefined}
-                  changed={changed}
-                  edits={edits}
-                  showIgnored={asShot !== undefined}
-                />
-              ))}
+          <div className={file.photo ? 'sidebar' : 'only-settings'}>
+            {file.kind === 'raw' && (
+              <ScopePanel
+                key={file.id}
+                photo={decoded?.photo}
+                develop={develop}
+                warnings={warnings}
+                onWarnings={setWarnings}
+                rows={rows}
+                actions={canEdit ? actions : undefined}
+              />
+            )}
+            <div className="content">
+              {file.photo && <InfoPanel fileName={file.fileName} photo={file.photo} />}
+              <SettingsNotice file={file} />
+              <div className="panels">
+                {panels.map((panel) => (
+                  <SettingsPanel
+                    key={panel.title}
+                    panel={panel}
+                    actions={canEdit ? actions : undefined}
+                    changed={changed}
+                    edits={edits}
+                    showIgnored={decoded !== undefined}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </div>

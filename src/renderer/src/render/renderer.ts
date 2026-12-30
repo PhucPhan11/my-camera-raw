@@ -8,6 +8,12 @@ import type { Crop } from '../../../shared/photo/sensor'
 import type { SensorData } from './sensor-data'
 import { BLUR, BRIGHTNESS, COLORS, DEVELOP, GREEN, GUIDE, VERTEX, VIEW } from './shaders'
 
+/** Whether to mark the places where details are lost. */
+export interface Warnings {
+  dark: boolean
+  bright: boolean
+}
+
 /** The part of the upright photo to draw, in pixels of the photo, and the size to draw it in. */
 export interface View {
   region: Crop
@@ -35,6 +41,8 @@ const SLIDERS = ['exposure', 'highlights', 'shadows', 'vibrance', 'saturation'] 
 
 /** The longer side of the image that is used to find the brightness around each pixel. */
 const GUIDE_SIZE = 1024
+/** The longer side of the picture that the charts are made from. */
+const CHART_SIZE = 512
 /** How far around, as a part of the longer side. */
 const GUIDE_RADIUS = 0.025
 
@@ -54,7 +62,8 @@ export class Renderer {
     crop: Crop
     orientation: Orientation
   }>
-  private view?: { texture: WebGLTexture; key: string }
+  /** Parts of the photo in the size that is needed, one for the screen and one for the charts. */
+  private readonly views = new Map<'screen' | 'charts', { texture: WebGLTexture; key: string }>()
 
   /** @throws {Error} if the graphics card cannot do what is needed. */
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -139,52 +148,94 @@ export class Renderer {
   unload(): void {
     this.gl.deleteTexture(this.photo?.texture ?? null)
     this.gl.deleteTexture(this.photo?.guide ?? null)
-    this.gl.deleteTexture(this.view?.texture ?? null)
+    for (const { texture } of this.views.values()) this.gl.deleteTexture(texture)
     this.photo = undefined
-    this.view = undefined
+    this.views.clear()
   }
 
-  draw(view: View, develop: Develop): void {
+  /** Draws a part of the photo on the canvas. */
+  draw(view: View, develop: Develop, warnings: Warnings): void {
     if (!this.photo) return
-    const { gl, canvas } = this
+    const { canvas } = this
     const { size } = view
-    const texture = this.prepareView(view)
+    const texture = this.prepareView('screen', view)
+    if (canvas.width !== size.width) canvas.width = size.width
+    if (canvas.height !== size.height) canvas.height = size.height
+    // One pixel of the picture is one pixel of the screen.
+    canvas.style.width = `${size.width / window.devicePixelRatio}px`
+    canvas.style.height = `${size.height / window.devicePixelRatio}px`
+    this.develop(null, texture, view, develop, warnings)
+  }
+
+  /** The whole photo in a small size, as bytes for red, green, blue and alpha. */
+  measure(develop: Develop): Uint8Array {
+    if (!this.photo) return new Uint8Array()
+    const { gl } = this
+    const { width, height } = uprightSize(this.photo.crop, this.photo.orientation)
+    const scale = Math.min(1, CHART_SIZE / Math.max(width, height))
+    const size = {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale))
+    }
+    const view = { region: { x: 0, y: 0, width, height }, size }
+    const source = this.prepareView('charts', view)
+    const target = this.createTexture(gl.RGBA8, size)
+    const pixels = new Uint8Array(size.width * size.height * 4)
+    this.develop(target, source, view, develop, { dark: false, bright: false }, () =>
+      gl.readPixels(0, 0, size.width, size.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    )
+    gl.deleteTexture(target)
+    return pixels
+  }
+
+  private develop(
+    target: WebGLTexture | null,
+    source: WebGLTexture,
+    view: View,
+    develop: Develop,
+    warnings: Warnings,
+    read?: () => void
+  ): void {
+    if (!this.photo) return
+    const { gl } = this
+    const { crop, guide } = this.photo
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.toneTexture)
     CURVES.forEach((name, row) => {
       const table = develop.tone[name]
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, TONE_STEPS, 1, gl.RED, gl.FLOAT, table)
     })
-    const { crop, guide } = this.photo
-    const place = (x: number, y: number) => {
-      const { x: across, y: along } = this.placeOf(view, x, y)
-      return { x: (across - crop.x) / crop.width, y: (along - crop.y) / crop.height }
-    }
-    if (canvas.width !== size.width) canvas.width = size.width
-    if (canvas.height !== size.height) canvas.height = size.height
-    // One pixel of the picture is one pixel of the screen.
-    canvas.style.width = `${size.width / window.devicePixelRatio}px`
-    canvas.style.height = `${size.height / window.devicePixelRatio}px`
-    this.run('develop', null, size, (set) => {
-      set.texture('view', texture)
-      set.texture('tone', this.toneTexture)
-      set.texture('guide', guide)
-      set.place(place)
-      set.matrix('toProPhoto', develop.toProPhoto)
-      set.numbers('toLuma', develop.toLuma)
-      for (const name of SLIDERS) set.numbers(name, [develop[name]])
-      set.matrix('toScreen', convert(PRO_PHOTO, SRGB))
-    })
+    this.run(
+      'develop',
+      target,
+      view.size,
+      (set) => {
+        set.texture('view', source)
+        set.texture('tone', this.toneTexture)
+        set.texture('guide', guide)
+        set.place((x, y) => {
+          const { x: across, y: along } = this.placeOf(view, x, y)
+          return { x: (across - crop.x) / crop.width, y: (along - crop.y) / crop.height }
+        })
+        set.matrix('toProPhoto', develop.toProPhoto)
+        set.matrix('toScreen', convert(PRO_PHOTO, SRGB))
+        set.numbers('toLuma', develop.toLuma)
+        for (const name of SLIDERS) set.numbers(name, [develop[name]])
+        set.numbers('warnings', [Number(warnings.dark), Number(warnings.bright)])
+      },
+      read
+    )
   }
 
   /** The visible part of the photo in its final size. It stays the same while settings change. */
-  private prepareView(view: View): WebGLTexture {
+  private prepareView(use: 'screen' | 'charts', view: View): WebGLTexture {
     if (!this.photo) throw new Error('No photo')
     const { size } = view
     const key = JSON.stringify(view)
-    if (this.view?.key === key) return this.view.texture
+    const last = this.views.get(use)
+    if (last?.key === key) return last.texture
     const { gl } = this
-    gl.deleteTexture(this.view?.texture ?? null)
+    gl.deleteTexture(last?.texture ?? null)
 
     const { crop, texture: photo } = this.photo
     const texture = this.createTexture(gl.RGBA16F, size)
@@ -193,7 +244,7 @@ export class Renderer {
       set.place((x, y) => this.placeOf(view, x, y))
       set.integers('bounds', boundsOf(crop))
     })
-    this.view = { texture, key }
+    this.views.set(use, { texture, key })
     return texture
   }
 
@@ -269,7 +320,9 @@ export class Renderer {
     name: keyof Renderer['programs'],
     target: WebGLTexture | null,
     { width, height }: PixelSize,
-    setUp: (program: Program) => void
+    setUp: (program: Program) => void,
+    /** Reads the result while it is still selected. */
+    read?: () => void
   ): void {
     const { gl } = this
     const program = this.programs[name]
@@ -282,6 +335,7 @@ export class Renderer {
     program.use()
     setUp(program)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    read?.()
     gl.deleteFramebuffer(framebuffer)
   }
 }

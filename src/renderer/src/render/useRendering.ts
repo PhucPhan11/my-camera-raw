@@ -4,7 +4,7 @@ import { lumaOf, type Develop } from '../../../shared/color/develop'
 import type { Orientation } from '../../../shared/photo/orientation'
 import type { PixelSize } from '../../../shared/photo/read'
 import { decodeRaw } from './decode'
-import { Renderer, uprightSize, type View } from './renderer'
+import { Renderer, uprightSize, type View, type Warnings } from './renderer'
 
 /** Moving quickly through photos does not decode every one of them. */
 const DECODE_DELAY_MS = 150
@@ -14,7 +14,9 @@ export interface DecodedPhoto {
   /** The size of the upright photo. */
   size: PixelSize
   profile: CameraProfile
-  draw: (view: View, develop: Develop) => void
+  draw: (view: View, develop: Develop, warnings: Warnings) => void
+  /** Small pixels of the whole photo, for charts. Missing if the photo was closed. */
+  measure: (develop: Develop) => Uint8Array | undefined
 }
 
 export type Rendering =
@@ -55,7 +57,9 @@ export function useRendering(id: string, orientation: Orientation, isRaw: boolea
           canvas: renderer.canvas,
           size: uprightSize(sensor.crop, orientation),
           profile,
-          draw: (view, develop) => renderer.draw(view, develop)
+          // The renderer can already have the next photo.
+          draw: (...values) => signal.aborted || renderer.draw(...values),
+          measure: (develop) => (signal.aborted ? undefined : renderer.measure(develop))
         }
       })
     }

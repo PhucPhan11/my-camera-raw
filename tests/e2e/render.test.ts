@@ -4,9 +4,6 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { cameraProfile, type CameraProfile } from '../../src/shared/color/camera'
-import { developPixel, prepareDevelop } from '../../src/shared/color/develop'
-import { lookOf } from '../../src/shared/color/look'
 import type { Vector } from '../../src/shared/color/matrix'
 import { parseXmp } from '../../src/shared/xmp/parse'
 import type { Setting } from '../../src/shared/xmp/values'
@@ -18,7 +15,8 @@ import {
   openFile,
   pixelsOf
 } from '../support/app'
-import { buildRaw, long, short, TEST_CAMERA, type RawOptions } from '../support/photo-files'
+import { AS_SHOT, chart, COLORS, expected, numberSetting, sidecar } from '../support/chart'
+import { buildRaw, long, short, type RawOptions } from '../support/photo-files'
 
 const EXAMPLE = resolve('example/PP_06598.ARW')
 
@@ -52,32 +50,6 @@ async function openRaw(name: string, options: Omit<RawOptions, 'preview'>): Prom
   const path = join(folder, name)
   await writeFile(path, buildRaw({ ...options, preview }))
   await openFile(app, page, path)
-}
-
-const COLORS: Vector[] = [
-  [0.02, 0.02, 0.02],
-  [0.18, 0.18, 0.18],
-  [0.6, 0.6, 0.6],
-  [0.3, 0.12, 0.08],
-  [0.1, 0.25, 0.12],
-  [0.08, 0.12, 0.35]
-]
-
-/** Six patches of 60 pixels beside each other. */
-const chart = {
-  width: 360,
-  height: 60,
-  light: (x: number): Vector => COLORS[Math.floor(x / 60)] ?? [0, 0, 0]
-}
-
-const profile = cameraProfile(TEST_CAMERA)
-if (!profile) throw new Error('No profile')
-const { asShot } = profile
-
-/** What the calculation says, from 0 to 255. The graphics card should show the same. */
-function expected(color: Vector, settings: readonly Setting[] = []): number[] {
-  const develop = prepareDevelop(lookOf(settings, asShot), profile as CameraProfile)
-  return developPixel(color, develop).map((value) => value * 255)
 }
 
 /** The colors in the middle of the patches of the chart. */
@@ -128,17 +100,6 @@ const CURVES = `
   <crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 20</rdf:li><rdf:li>90, 60</rdf:li><rdf:li>255, 240</rdf:li></rdf:Seq></crs:ToneCurvePV2012>
   <crs:ToneCurvePV2012Blue><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>128, 160</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012Blue>`
 
-function sidecar(settings: Record<string, string>, elements = ''): string {
-  const attributes = Object.entries(settings).map(([name, value]) => `crs:${name}="${value}"`)
-  return `<x:xmpmeta xmlns:x="adobe:ns:meta/">
- <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-  <rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
-   ${attributes.join('\n   ')}>${elements}
-  </rdf:Description>
- </rdf:RDF>
-</x:xmpmeta>`
-}
-
 test('shows the same colors as the calculation with every kind of setting', async () => {
   const cases = [...SETTINGS.map((settings) => sidecar(settings)), sidecar({ Tint: '0' }, CURVES)]
   for (const [index, xmp] of cases.entries()) {
@@ -156,24 +117,19 @@ test('shows the same colors as the calculation with every kind of setting', asyn
 test('changes the picture with a slider, and shows it without settings', async () => {
   await openRaw('edit.arw', chart)
   await expect(decoded()).toBeVisible()
-  const setting = (name: string, number: number): Setting => ({
-    name,
-    raw: String(number),
-    value: { kind: 'number', number }
-  })
   const near = (settings: Setting[]) =>
     expect.poll(() => chartDifference(settings)).toBeLessThanOrEqual(1.6)
   const slider = (name: string) => page.locator(`[data-setting="${name}"] .slider`)
 
   await slider('Exposure2012').press('Shift+ArrowRight')
   await expectSetting(page, 'Exposure2012', '+0.50')
-  await near([setting('Exposure2012', 0.5)])
+  await near([numberSetting('Exposure2012', 0.5)])
 
   // Holding the key, and the button.
   await page.keyboard.down('b')
   await near([])
   await page.keyboard.up('b')
-  await near([setting('Exposure2012', 0.5)])
+  await near([numberSetting('Exposure2012', 0.5)])
   const before = page.getByRole('button', { name: 'Before' })
   await before.click()
   await expect(before).toHaveAttribute('aria-pressed', 'true')
@@ -184,11 +140,14 @@ test('changes the picture with a slider, and shows it without settings', async (
   await near([])
 
   // The slider starts at the light of the camera, and the missing half is added.
-  const start = Math.round(asShot.temperature / 50) * 50
+  const start = Math.round(AS_SHOT.temperature / 50) * 50
   await slider('Temperature').press('ArrowLeft')
   await expectSetting(page, 'Temperature', String(start - 50))
-  await expectSetting(page, 'Tint', `+${Math.round(asShot.tint)}`)
-  await near([setting('Temperature', start - 50), setting('Tint', Math.round(asShot.tint))])
+  await expectSetting(page, 'Tint', `+${Math.round(AS_SHOT.tint)}`)
+  await near([
+    numberSetting('Temperature', start - 50),
+    numberSetting('Tint', Math.round(AS_SHOT.tint))
+  ])
 })
 
 test('marks settings that do not change the picture, but only for a decoded photo', async () => {

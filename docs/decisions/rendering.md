@@ -31,6 +31,13 @@ Light up to four times brighter than white is kept until step 4, so Exposure, Hi
 
 The package has a small team, so its version is fixed. Only `src/renderer/src/render/decode.worker.ts` uses it, so it can be replaced.
 
+## Histogram and vectorscope
+
+- They are made from a second, small picture of the whole photo with a longer side of 512 pixels. So they do not depend on the zoom, and follow a drag with a delay of at most about 60 ms.
+- A color counts as clipped if its stored value is 0 or 255, which is also what the marks in the photo use. One color is enough, so strong colors that sRGB cannot show are marked too.
+- The histogram has six parts to drag: Blacks, Shadows, Contrast, Exposure, Highlights and Whites. Adobe does not document where its own parts are, so the place of Contrast is our choice.
+- The vectorscope uses the color differences of video (BT.709), where red is near the top. Turned, red is at 3 o'clock.
+
 ## The look
 
 - The camera matrix comes from LibRaw, which has the one that Adobe publishes for each camera.
