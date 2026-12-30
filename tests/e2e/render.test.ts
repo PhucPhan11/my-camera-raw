@@ -75,6 +75,8 @@ test('decodes a RAW photo and shows the same colors as the calculation', async (
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
+    // Without a graphics card, as in CI, the browser reports that reading pixels is slow.
+    if (message.text().includes('GL Driver Message (OpenGL, Performance')) return
     if (['error', 'warning'].includes(message.type())) errors.push(message.text())
   })
   await openRaw('chart.arw', chart)
