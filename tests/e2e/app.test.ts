@@ -1,10 +1,11 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { expect, test, type ElectronApplication } from '@playwright/test'
+import { launchApp } from '../support/app'
 
 // One launch is shared by the whole file: starting Electron is slow on a busy machine.
 let app: ElectronApplication | undefined
 
 test.beforeAll(async () => {
-  app = await electron.launch({ args: ['.'] })
+  app = (await launchApp()).app
 })
 
 test.afterAll(async () => {
@@ -45,6 +46,7 @@ test('keeps Node out of the page', async () => {
       'getAppInfo',
       'getLabels',
       'getPreview',
+      'getRaw',
       'getSummaries',
       'getThumbnail',
       'openFile',

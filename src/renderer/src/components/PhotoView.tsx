@@ -1,34 +1,60 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { OpenedFile, OpenedPhoto } from '../../../shared/api'
-import { ORIENTATION_TRANSFORMS, swapsSides } from '../../../shared/photo/orientation'
-import type { PixelSize } from '../../../shared/photo/read'
+import { toneTable } from '../../../shared/color/develop'
+import { ORIENTATION_TRANSFORMS } from '../../../shared/photo/orientation'
+import { uprightSize } from '../render/renderer'
+import { useRendering, type Rendering } from '../render/useRendering'
 import { useSize } from '../useSize'
+import { DecodedView } from './DecodedView'
 
 type Zoom = 'fit' | 'full'
 type Preview = { url: string } | { error: true }
 
-/** Shows the preview of a photo, fitted to the window or at 100%, where it can be dragged. */
+const NOTES: Record<Rendering['status'], string> = {
+  loading: 'Preview from the camera. Decoding the RAW photo…',
+  ready: 'Decoded RAW photo. Settings do not change it yet.',
+  failed: 'Preview from the camera. This RAW photo cannot be decoded.'
+}
+
+/**
+ * Shows a photo, fitted to the window or at 100%, where it can be dragged. For a RAW photo, this
+ * is the preview of the camera until the photo is decoded.
+ */
 export function PhotoView({
   file,
-  photo: { orientation, size }
+  photo: { orientation, size: previewSize, info }
 }: {
   file: OpenedFile
   photo: OpenedPhoto
 }) {
+  const isRaw = file.kind === 'raw'
   const preview = usePreview(file.id)
+  const rendering = useRendering(file.id, orientation, isRaw)
+  const decoded = rendering.status === 'ready' ? rendering.photo : undefined
   const frame = useRef<HTMLDivElement>(null)
   const frameSize = useSize(frame)
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [failed, setFailed] = useState(false)
   const drag = useRef<{ x: number; y: number }>(undefined)
 
-  const upright = swapsSides(orientation) ? turned(size) : size
+  // The full size is used from the start, so that nothing moves when the photo is decoded.
+  const size = isRaw && rendering.status !== 'failed' ? (info.size ?? previewSize) : previewSize
+  const upright = decoded?.size ?? uprightSize(size, orientation)
   // At 100%, one pixel of the photo is one pixel of the screen.
   const full = 1 / window.devicePixelRatio
   const fit = frameSize
     ? Math.min(full, frameSize.width / upright.width, frameSize.height / upright.height)
     : 0
   const scale = zoom === 'fit' ? fit : full
+
+  const develop = useMemo(
+    () =>
+      decoded && {
+        toProPhoto: decoded.profile.toProPhoto(decoded.profile.asShot),
+        tone: toneTable()
+      },
+    [decoded]
+  )
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (zoom !== 'full' || event.button !== 0) return
@@ -62,7 +88,22 @@ export function PhotoView({
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
-        {hasError ? (
+        {decoded && develop && frameSize ? (
+          <div
+            className="photo-stage"
+            style={{ width: upright.width * scale, height: upright.height * scale }}
+          >
+            <DecodedView
+              photo={decoded}
+              develop={develop}
+              frame={frame}
+              frameSize={frameSize}
+              scale={scale}
+              isFit={zoom === 'fit'}
+              label={file.fileName}
+            />
+          </div>
+        ) : hasError ? (
           <p className="photo-message" role="alert">
             The preview of this photo can&apos;t be shown.
           </p>
@@ -90,7 +131,7 @@ export function PhotoView({
             </div>
           )
         )}
-        {!preview && <p className="photo-message">Loading…</p>}
+        {!preview && !decoded && <p className="photo-message">Loading…</p>}
       </div>
       <div className="photo-tools" role="group" aria-label="Zoom">
         <button type="button" aria-pressed={zoom === 'fit'} onClick={() => setZoom('fit')}>
@@ -99,15 +140,11 @@ export function PhotoView({
         <button type="button" aria-pressed={zoom === 'full'} onClick={() => setZoom('full')}>
           100%
         </button>
-        {file.kind === 'raw' && (
-          <span>Preview from the camera. Settings do not change it yet.</span>
-        )}
+        {isRaw && <span>{NOTES[rendering.status]}</span>}
       </div>
     </section>
   )
 }
-
-const turned = ({ width, height }: PixelSize): PixelSize => ({ width: height, height: width })
 
 function usePreview(id: string): Preview | undefined {
   const [preview, setPreview] = useState<Preview>()

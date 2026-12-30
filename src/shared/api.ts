@@ -3,6 +3,7 @@ import type { Label } from './library/labels'
 import type { RatingChange } from './library/rating'
 import type { Orientation } from './photo/orientation'
 import type { PixelSize } from './photo/read'
+import type { Crop } from './photo/sensor'
 import type { SettingChanges } from './edit/validate'
 import type { Setting } from './xmp/values'
 
@@ -26,6 +27,8 @@ export interface Api {
   getThumbnail(id: string): Promise<{ jpeg: Uint8Array; orientation: Orientation }>
   /** The JPEG to show for an open photo, by the ID from `openFile`. */
   getPreview(id: string): Promise<Uint8Array>
+  /** An open RAW photo, to be decoded. Rejects if a part of the sensor data is missing. */
+  getRaw(id: string): Promise<RawFile>
   /**
    * Saves settings in the open file, or in the sidecar of the open photo. If another program
    * changed the file, nothing is saved unless `mergeOutsideChanges` is set.
@@ -35,6 +38,12 @@ export interface Api {
     changes: SettingChanges,
     mergeOutsideChanges: boolean
   ): Promise<SaveResult>
+}
+
+export interface RawFile {
+  bytes: Uint8Array
+  /** Missing if the file does not say which part of the sensor data to show. */
+  crop?: Crop
 }
 
 export interface AppInfo {
@@ -130,5 +139,6 @@ export const IPC = {
   getLabels: 'labels:get',
   setLabels: 'labels:set',
   getPreview: 'photo:get-preview',
+  getRaw: 'photo:get-raw',
   saveSettings: 'file:save-settings'
 } as const

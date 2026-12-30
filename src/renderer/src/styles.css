@@ -482,6 +482,17 @@ dialog h2 {
   image-orientation: none;
 }
 
+.decoded {
+  position: sticky;
+  top: 0;
+  left: 0;
+  width: fit-content;
+}
+
+.decoded canvas {
+  display: block;
+}
+
 .photo-message {
   margin: auto;
   color: var(--muted);

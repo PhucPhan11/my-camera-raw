@@ -1,15 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Page
-} from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { PANELS } from '../../src/shared/xmp/panels'
-import { expectSetting, openFile } from '../support/app'
+import { expectSetting, openFile, launchApp } from '../support/app'
 import { addToJpeg, buildTiff, fakeJpeg } from '../support/photo-files'
 
 let app: ElectronApplication
@@ -18,8 +12,7 @@ let folder: string
 
 test.beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), 'my-camera-raw-edit-'))
-  app = await electron.launch({ args: ['.'] })
-  page = await app.firstWindow()
+  ;({ app, page } = await launchApp())
 })
 
 test.afterAll(async () => {

@@ -1,15 +1,9 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Page
-} from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import type { Api } from '../../src/shared/api'
-import { expectSetting, openFile } from '../support/app'
+import { expectSetting, openFile, launchApp } from '../support/app'
 import { buildTiff, fakeJpeg } from '../support/photo-files'
 
 let app: ElectronApplication
@@ -19,11 +13,10 @@ let original: string
 
 test.beforeAll(async () => {
   original = await readFile('example/PP_06598.xmp', 'utf8')
-  app = await electron.launch({ args: ['.'] })
+  ;({ app, page } = await launchApp())
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBoxSync = () => 0
   })
-  page = await app.firstWindow()
 })
 
 test.afterAll(async () => {

@@ -12,6 +12,7 @@ const api: Api = {
   setLabels: (labels) => ipcRenderer.invoke(IPC.setLabels, labels),
   getThumbnail: (id) => ipcRenderer.invoke(IPC.getThumbnail, id),
   getPreview: (id) => ipcRenderer.invoke(IPC.getPreview, id),
+  getRaw: (id) => ipcRenderer.invoke(IPC.getRaw, id),
   saveSettings: (id, changes, mergeOutsideChanges) =>
     ipcRenderer.invoke(IPC.saveSettings, id, changes, mergeOutsideChanges)
 }

@@ -1,0 +1,45 @@
+# How RAW photos are shown
+
+## Decision
+
+LibRaw, compiled to WebAssembly, only unpacks the sensor data. Everything after that runs on the graphics card, with WebGL 2 programs of our own:
+
+1. **Load, once per photo:** subtract the black level, apply the white balance of the camera, and find the two missing colors of every pixel (demosaicing). Areas that are too bright for the sensor are repaired, so that they are white and not pink.
+2. **View, when the window or zoom changes:** average the visible part to the size that is shown. At 100%, only the visible pixels are used.
+3. **Develop, for every change:** camera colors → linear ProPhoto RGB → tone curve → sRGB. It is fast, because it only works on the pixels of the screen.
+
+## Why
+
+| Option                                   | Why, or why not                                                                                 |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `@colorhythm/libraw-wasm`                | **Chosen.** MIT, works without threads, and gives the sensor data and the color matrix directly |
+| `libraw-wasm`                            | Needs threads, which need special headers that a page from a file does not have                 |
+| Let LibRaw calculate the picture as well | Takes several seconds for 24 megapixels, and would have to be repeated for changed settings     |
+| A native module                          | Has to be built for every system, and a damaged photo could then attack the main process        |
+
+The package has a small team, so its version is fixed. Only `src/renderer/src/render/decode.worker.ts` uses it, so it can be replaced.
+
+## The look
+
+- The camera matrix comes from LibRaw, which has the one that Adobe publishes for each camera.
+- Sensor data looks dark and flat. `baseCurve` in `src/shared/color/curves.ts` is close to the JPEG that the camera of the example makes.
+- **It is not the look of Camera Raw.** Adobe's profiles and formulas are not public. The colors are close, but not the same.
+- Colors that an sRGB screen cannot show are cut off, so very strong blue or purple light loses some detail.
+
+## What was measured
+
+With the example of 24 megapixels, on a laptop with an Intel Iris Xe:
+
+- The sensor data, black level and matrix are the same as those from `rawpy`, which uses LibRaw too.
+- A known picture, turned into sensor data and back, differs by 45.3 dB. LibRaw's own methods reach 45.4 dB (AHD), 45.1 dB (PPG) and 36.1 dB (bilinear).
+- Compared with LibRaw's AHD method, the average color of the example differs by less than 0.2 of 255 levels.
+- It takes 1.6 to 3 seconds from choosing a photo to the decoded picture.
+- The graphics process uses about 1 GB. It does not grow when more photos are opened, because only one is kept.
+
+## Consequences
+
+- **LibRaw shows a file that is cut off without any error**, with a part of it empty. So `src/shared/photo/sensor.ts` checks first that all sensor data is in the file.
+- Every photo gets a new worker, which is stopped afterwards. That gives back its memory, and stops the work when the user moves on.
+- The worker is not covered by the Content Security Policy of the page. The main process blocks the network for the whole app instead.
+- Only sensors with the usual pattern of red, green and blue (Bayer) are supported. Others, and photos that cannot be decoded, keep the preview of the camera.
+- The graphics card can lose its data, for example after sleep. The app then shows the preview until the photo is opened again.

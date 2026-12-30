@@ -1,14 +1,8 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Page
-} from '@playwright/test'
-import { expectSetting, openFile } from '../support/app'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expectSetting, openFile, launchApp } from '../support/app'
 
 const EXAMPLE = resolve('example/PP_06598.xmp')
 
@@ -18,8 +12,7 @@ let folder: string
 
 test.beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), 'my-camera-raw-e2e-'))
-  app = await electron.launch({ args: ['.'] })
-  page = await app.firstWindow()
+  ;({ app, page } = await launchApp())
 })
 
 test.afterAll(async () => {

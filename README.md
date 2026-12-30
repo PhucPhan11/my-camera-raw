@@ -2,7 +2,7 @@
 
 A desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React.
 
-It is at an early stage. For now it opens ARW and JPEG photos, or a folder of them as a grid, and shows the preview stored in the file beside its photo info and Camera Raw settings. You can change the settings, with undo and redo, and save them to the `.xmp` file beside the photo. They do not change the picture yet.
+It is at an early stage. For now it opens ARW and JPEG photos, or a folder of them as a grid, and shows them beside their photo info and Camera Raw settings. ARW photos are decoded on the graphics card, and look close to the camera's own JPEG. You can change the settings, with undo and redo, and save them to the `.xmp` file beside the photo. They do not change the picture yet.
 
 In a folder you can rate photos with the keys 1 to 5, label them with 6 to 9, and filter by both. Ratings and labels are saved at once, in the `.xmp` file.
 
@@ -62,6 +62,10 @@ npm run graph:setup
 ```
 
 This builds the graph in `graphify-out/` and adds local Git hooks that keep it up to date. Nothing it creates is committed. To turn it off, delete `graphify-out/`: without a graph, the hooks do nothing.
+
+## Licenses of other software
+
+RAW photos are decoded with [LibRaw](https://www.libraw.org), in the WebAssembly package [`@colorhythm/libraw-wasm`](https://www.npmjs.com/package/@colorhythm/libraw-wasm). Their notices are in [`licenses/`](licenses/README.md).
 
 ## Example photo
 

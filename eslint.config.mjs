@@ -23,6 +23,19 @@ export default defineConfig(
     rules: { 'no-restricted-imports': 'off' }
   },
   {
+    files: ['tests/e2e/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          name: '@playwright/test',
+          importNames: ['_electron'],
+          message: 'Use launchApp. See docs/failures/system-mouse-in-tests.md.'
+        }
+      ]
+    }
+  },
+  {
     files: ['scripts/**/*.mjs'],
     languageOptions: { globals: { console: 'readonly' } }
   },

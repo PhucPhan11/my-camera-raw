@@ -1,4 +1,24 @@
-import { expect, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  expect,
+  type ElectronApplication,
+  type Page
+} from '@playwright/test'
+
+/**
+ * Starts the built app. Its window ignores the mouse of the computer, and only reacts to the one of
+ * the test. See docs/failures/system-mouse-in-tests.md.
+ */
+export async function launchApp(
+  ...args: string[]
+): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({ args: ['.', ...args] })
+  const page = await app.firstWindow()
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const window of BrowserWindow.getAllWindows()) window.setIgnoreMouseEvents(true)
+  })
+  return { app, page }
+}
 
 /** Clicks "Open…" and answers the system file dialog with a path, or cancels it. */
 export async function openFile(
@@ -89,4 +109,28 @@ export async function expectSetting(page: Page, name: string, text: string): Pro
       { message: name }
     )
     .toBe(text)
+}
+
+/** Colors of an image, from 0 to 255, at places given as parts of its width and height. */
+export async function pixelsOf(
+  page: Page,
+  image: Uint8Array,
+  places: readonly (readonly number[])[]
+): Promise<number[][]> {
+  return page.evaluate(
+    async ({ base64, places }) => {
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      if (!context) throw new Error('No canvas')
+      context.drawImage(bitmap, 0, 0)
+      const at = (part: number, length: number) => Math.min(length - 1, Math.floor(part * length))
+      return places.map(([x = 0, y = 0]) => {
+        const { data } = context.getImageData(at(x, bitmap.width), at(y, bitmap.height), 1, 1)
+        return [...data.slice(0, 3)]
+      })
+    },
+    { base64: Buffer.from(image).toString('base64'), places }
+  )
 }
