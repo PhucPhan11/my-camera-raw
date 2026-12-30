@@ -10,12 +10,14 @@ import type {
 import { NEUTRAL, prepareDevelop } from '../../shared/color/develop'
 import { lookOf } from '../../shared/color/look'
 import type { Edits } from '../../shared/edit/edits'
+import { DEFAULT_EXPORT } from '../../shared/export/options'
 import type { Label } from '../../shared/library/labels'
 import type { RatingChange } from '../../shared/library/rating'
 import type { Selection } from '../../shared/library/selection'
 import { buildPanels } from '../../shared/xmp/panels'
 import type { Setting } from '../../shared/xmp/values'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { ExportDialog } from './components/ExportDialog'
 import { InfoPanel } from './components/InfoPanel'
 import { LabelsDialog } from './components/LabelsDialog'
 import { LibraryBar } from './components/LibraryBar'
@@ -25,6 +27,7 @@ import { ScopePanel } from './components/ScopePanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import type { Warnings } from './render/renderer'
 import { useDecoded } from './useDecoded'
+import type { ExportTarget } from './useExport'
 import { useEdits } from './useEdits'
 import { useLibrary, type ViewChange } from './useLibrary'
 
@@ -70,6 +73,8 @@ export function App() {
   const [question, setQuestion] = useState<Question>()
   const [view, setView] = useState<'photo' | 'grid'>('photo')
   const [isEditingLabels, setIsEditingLabels] = useState(false)
+  const [exporting, setExporting] = useState<ExportTarget[]>()
+  const [exportOptions, setExportOptions] = useState(DEFAULT_EXPORT)
   /** Ratings that are being saved. */
   const [ratingCount, setRatingCount] = useState(0)
   const library = useLibrary()
@@ -268,6 +273,19 @@ export function App() {
     changeSelection(library.selectionAfter(change), () => library.apply(change))
   }
 
+  /** The selected photos, or the open one. */
+  const exportTargets: ExportTarget[] = library.folder
+    ? library.shown.filter(({ id }) => library.selection.selected.has(id))
+    : file?.photo
+      ? [file]
+      : []
+
+  function startExport() {
+    // The location has to be chosen every time, so that it is never included by habit.
+    setExportOptions((options) => ({ ...options, includeLocation: false }))
+    setExporting(exportTargets.map(({ id, fileName }) => ({ id, fileName })))
+  }
+
   function hideSelected() {
     changeView({ hidden: new Set([...library.hidden, ...library.selection.selected]) })
   }
@@ -328,7 +346,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || question || isEditingLabels) return
+      if (event.altKey || question || isEditingLabels || exporting) return
       const field = event.target instanceof HTMLInputElement ? event.target : undefined
       const isTyping = field !== undefined && 'draft' in field.dataset
       const key = event.key.toLowerCase()
@@ -356,7 +374,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [question, isEditingLabels, hasFolder, isGrid, undo, redo])
+  }, [question, isEditingLabels, exporting, hasFolder, isGrid, undo, redo])
 
   const photoList = (kind: 'grid' | 'strip') => (
     <PhotoList
@@ -407,6 +425,11 @@ export function App() {
               </button>
             </>
           )}
+          {(hasFolder || file?.photo) && (
+            <button type="button" onClick={startExport} disabled={exportTargets.length === 0}>
+              Export…
+            </button>
+          )}
           <button
             type="button"
             onClick={() => leaveFile(() => void openFile())}
@@ -448,6 +471,15 @@ export function App() {
             { label: 'Add my changes', onChoose: () => void save(true) },
             { label: 'Cancel', onChoose: () => setQuestion(undefined) }
           ]}
+        />
+      )}
+      {exporting && (
+        <ExportDialog
+          targets={exporting}
+          open={file && { file, settings: current }}
+          options={exportOptions}
+          onOptions={setExportOptions}
+          onClose={() => setExporting(undefined)}
         />
       )}
       {isEditingLabels && (

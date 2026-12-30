@@ -105,6 +105,25 @@ export class Tiff {
     return this.source.read(entry.offset, length)
   }
 
+  /** A value to be copied to another file: as stored, but always little-endian. */
+  async raw(
+    directory: Directory,
+    tag: number,
+    maxBytes: number
+  ): Promise<{ type: number; count: number; data: Uint8Array } | undefined> {
+    const entry = directory.get(tag)
+    if (!entry || !(entry.type in TYPE_SIZES)) return undefined
+    const { type, count } = entry
+    if (count === 0 || count * (TYPE_SIZES[type] ?? 1) > maxBytes) return undefined
+    const data = new Uint8Array((await this.bytes(directory, tag)) ?? [])
+    if (!this.littleEndian) {
+      // Fractions are two numbers of four bytes.
+      const size = type === 5 || type === 10 ? 4 : (TYPE_SIZES[type] ?? 1)
+      for (let at = 0; at < data.length; at += size) data.subarray(at, at + size).reverse()
+    }
+    return { type, count, data }
+  }
+
   private async readDirectory(offset: number): Promise<{ directory: Directory; next: number }> {
     const le = this.littleEndian
     const count = viewOf(await this.source.read(offset, 2)).getUint16(0, le)

@@ -20,6 +20,7 @@ import { readPhoto, type ByteRange, type Photo } from '../shared/photo/read'
 import { readSensorCrop } from '../shared/photo/sensor'
 import { InvalidPhotoError } from '../shared/photo/source'
 import type { XmpChanges } from '../shared/xmp/write'
+import { isSameFile, type ExportSource } from './export'
 import { withFileSource } from './file-source'
 import {
   parseXmpBytes,
@@ -138,6 +139,26 @@ export class Photos {
         return { summary: await summarize(id, this.entryOf(id)), error }
       })
     )
+  }
+
+  /** What the export needs to know about an open RAW photo. */
+  async exportSource(id: string): Promise<ExportSource> {
+    const entry = this.entryOf(id)
+    if (!isRaw(entry.path)) throw new Error('This is not a RAW photo')
+    const xmp = await readXmpOf(entry, await photoOf(entry)).catch(() => undefined)
+    return { path: entry.path, caption: xmp?.ok ? xmp.caption : undefined }
+  }
+
+  /** Whether a file is one of the open photos, which an export must never replace. */
+  async isOpen(path: string): Promise<boolean> {
+    // Only files with the same name can be the same, so this does not read hundreds of paths.
+    const name = basename(path).toLowerCase()
+    for (const entry of this.entries.values()) {
+      if (basename(entry.path).toLowerCase() === name && (await isSameFile(entry.path, path))) {
+        return true
+      }
+    }
+    return false
   }
 
   private entryOf(id: string): Entry {

@@ -43,6 +43,8 @@ test('keeps Node out of the page', async () => {
     require: false,
     process: false,
     api: [
+      'chooseExportFolder',
+      'exportPhoto',
       'getAppInfo',
       'getLabels',
       'getPreview',

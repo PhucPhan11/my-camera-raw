@@ -4,6 +4,7 @@ import type { RatingChange } from './library/rating'
 import type { Orientation } from './photo/orientation'
 import type { PixelSize } from './photo/read'
 import type { Crop } from './photo/sensor'
+import type { ExportOptions } from './export/options'
 import type { SettingChanges } from './edit/validate'
 import type { Setting } from './xmp/values'
 
@@ -29,6 +30,18 @@ export interface Api {
   getPreview(id: string): Promise<Uint8Array>
   /** An open RAW photo, to be decoded. Rejects if a part of the sensor data is missing. */
   getRaw(id: string): Promise<RawFile>
+  /** Asks for a folder to export to. The page only gets an ID for it. */
+  chooseExportFolder(): Promise<ExportFolderResult>
+  /**
+   * Writes an exported picture to the chosen folder. The main process adds the metadata, and
+   * makes the file name from the one of the photo.
+   */
+  exportPhoto(
+    folderId: string,
+    photoId: string,
+    picture: ExportedPicture,
+    options: ExportOptions
+  ): Promise<ExportResult>
   /**
    * Saves settings in the open file, or in the sidecar of the open photo. If another program
    * changed the file, nothing is saved unless `mergeOutsideChanges` is set.
@@ -111,6 +124,22 @@ export type OpenFolderResult =
   | { status: 'opened'; folderName: string; photos: ListedPhoto[] }
   | { status: 'error'; folderName: string; error: 'no-photos' | 'unreadable' }
 
+export type ExportFolderResult =
+  { status: 'cancelled' } | { status: 'chosen'; id: string; folderName: string }
+
+export interface ExportedPicture {
+  /** A JPEG, or for TIFF the pixels: red, green and blue with 16 bits each, little-endian. */
+  bytes: Uint8Array
+  width: number
+  height: number
+}
+
+export type ExportResult =
+  | { status: 'saved'; fileName: string }
+  /** There is a file with this name, and the user chose to keep it. */
+  | { status: 'skipped' }
+  | { status: 'failed'; error: 'unreadable' | 'unwritable' | 'disk-full' }
+
 export type SaveError =
   /** The file was moved or deleted since it was opened. */
   | 'missing'
@@ -140,5 +169,7 @@ export const IPC = {
   setLabels: 'labels:set',
   getPreview: 'photo:get-preview',
   getRaw: 'photo:get-raw',
+  chooseExportFolder: 'export:choose-folder',
+  exportPhoto: 'export:photo',
   saveSettings: 'file:save-settings'
 } as const

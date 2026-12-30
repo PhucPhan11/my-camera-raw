@@ -1,7 +1,8 @@
 import type { Develop } from '../../../shared/color/develop'
 import { TONE_STEPS } from '../../../shared/color/develop'
 import type { Matrix, Vector } from '../../../shared/color/matrix'
-import { convert, PRO_PHOTO, SRGB } from '../../../shared/color/spaces'
+import { convert, PRO_PHOTO, SRGB, type RgbSpace } from '../../../shared/color/spaces'
+import { exportSize } from '../../../shared/export/options'
 import { swapsSides, toStored, type Orientation } from '../../../shared/photo/orientation'
 import type { PixelSize } from '../../../shared/photo/read'
 import type { Crop } from '../../../shared/photo/sensor'
@@ -19,6 +20,11 @@ export interface View {
   region: Crop
   size: PixelSize
 }
+
+/** What a part of the photo is prepared for. */
+type Use = 'screen' | 'charts' | 'export'
+
+const NO_WARNINGS: Warnings = { dark: false, bright: false }
 
 interface Place {
   x: number
@@ -62,8 +68,8 @@ export class Renderer {
     crop: Crop
     orientation: Orientation
   }>
-  /** Parts of the photo in the size that is needed, one for the screen and one for the charts. */
-  private readonly views = new Map<'screen' | 'charts', { texture: WebGLTexture; key: string }>()
+  /** Parts of the photo in the size that is needed. */
+  private readonly views = new Map<Use, { texture: WebGLTexture; key: string }>()
 
   /** @throws {Error} if the graphics card cannot do what is needed. */
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -164,37 +170,84 @@ export class Renderer {
     // One pixel of the picture is one pixel of the screen.
     canvas.style.width = `${size.width / window.devicePixelRatio}px`
     canvas.style.height = `${size.height / window.devicePixelRatio}px`
-    this.develop(null, texture, view, develop, warnings)
+    this.develop(undefined, texture, view, develop, SRGB, warnings)
   }
 
   /** The whole photo in a small size, as bytes for red, green, blue and alpha. */
   measure(develop: Develop): Uint8Array {
     if (!this.photo) return new Uint8Array()
-    const { gl } = this
     const { width, height } = uprightSize(this.photo.crop, this.photo.orientation)
-    const scale = Math.min(1, CHART_SIZE / Math.max(width, height))
-    const size = {
-      width: Math.max(1, Math.round(width * scale)),
-      height: Math.max(1, Math.round(height * scale))
-    }
+    const size = exportSize({ width, height }, CHART_SIZE)
     const view = { region: { x: 0, y: 0, width, height }, size }
-    const source = this.prepareView('charts', view)
-    const target = this.createTexture(gl.RGBA8, size)
-    const pixels = new Uint8Array(size.width * size.height * 4)
-    this.develop(target, source, view, develop, { dark: false, bright: false }, () =>
-      gl.readPixels(0, 0, size.width, size.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    return this.read(view, develop, SRGB, 'bytes', 'charts') as Uint8Array
+  }
+
+  /**
+   * Calculates a part of the photo and returns it, row by row from the top. Each pixel has four
+   * values: bytes, or numbers from 0 to 1.
+   */
+  read(
+    view: View,
+    develop: Develop,
+    space: RgbSpace,
+    kind: 'bytes' | 'floats',
+    use: Use = 'export'
+  ): Uint8Array | Float32Array {
+    const { gl } = this
+    const { width, height } = view.size
+    const isBytes = kind === 'bytes'
+    const source = this.prepareView(use, view)
+    const target = this.createTexture(isBytes ? gl.RGBA8 : gl.RGBA32F, view.size)
+    const values = isBytes
+      ? new Uint8Array(width * height * 4)
+      : new Float32Array(width * height * 4)
+    const type = isBytes ? gl.UNSIGNED_BYTE : gl.FLOAT
+    this.develop(
+      { texture: target, read: () => gl.readPixels(0, 0, width, height, gl.RGBA, type, values) },
+      source,
+      view,
+      develop,
+      space,
+      NO_WARNINGS
     )
     gl.deleteTexture(target)
-    return pixels
+    // Reading starts with the last row.
+    const row = width * 4
+    const spare = values.slice(0, row)
+    for (let top = 0, bottom = height - 1; top < bottom; top++, bottom--) {
+      spare.set(values.subarray(top * row, (top + 1) * row))
+      values.copyWithin(top * row, bottom * row, (bottom + 1) * row)
+      values.set(spare, bottom * row)
+    }
+    return values
+  }
+
+  /**
+   * The graphics card reports nothing by itself: after a failure, pictures are just black.
+   *
+   * @throws {Error} if something went wrong since the last check.
+   */
+  check(): void {
+    const { gl } = this
+    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+      throw new Error('The graphics card failed')
+    }
+  }
+
+  /** Gives everything back. The renderer cannot be used afterwards. */
+  close(): void {
+    this.unload()
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 
   private develop(
-    target: WebGLTexture | null,
+    /** Missing for the canvas. */
+    target: { texture: WebGLTexture; read: () => void } | undefined,
     source: WebGLTexture,
     view: View,
     develop: Develop,
-    warnings: Warnings,
-    read?: () => void
+    space: RgbSpace,
+    warnings: Warnings
   ): void {
     if (!this.photo) return
     const { gl } = this
@@ -207,7 +260,7 @@ export class Renderer {
     })
     this.run(
       'develop',
-      target,
+      target?.texture ?? null,
       view.size,
       (set) => {
         set.texture('view', source)
@@ -218,17 +271,17 @@ export class Renderer {
           return { x: (across - crop.x) / crop.width, y: (along - crop.y) / crop.height }
         })
         set.matrix('toProPhoto', develop.toProPhoto)
-        set.matrix('toScreen', convert(PRO_PHOTO, SRGB))
+        set.matrix('toScreen', convert(PRO_PHOTO, space))
         set.numbers('toLuma', develop.toLuma)
         for (const name of SLIDERS) set.numbers(name, [develop[name]])
         set.numbers('warnings', [Number(warnings.dark), Number(warnings.bright)])
       },
-      read
+      target?.read
     )
   }
 
   /** The visible part of the photo in its final size. It stays the same while settings change. */
-  private prepareView(use: 'screen' | 'charts', view: View): WebGLTexture {
+  private prepareView(use: Use, view: View): WebGLTexture {
     if (!this.photo) throw new Error('No photo')
     const { size } = view
     const key = JSON.stringify(view)

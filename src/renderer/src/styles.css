@@ -869,3 +869,56 @@ dialog h2 {
     display: none;
   }
 }
+
+.export {
+  width: 460px;
+  max-width: 460px;
+}
+
+.export-options label {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.export-options label.export-check {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.export-options select,
+.export-options input[type='number'] {
+  min-width: 0;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--text);
+  background: #1b1b1b;
+  border: 1px solid #555;
+  border-radius: 4px;
+}
+
+.export-options input:invalid {
+  border-color: #d9534f;
+}
+
+.export-notes {
+  max-height: 140px;
+  margin: 8px 0 16px;
+  overflow-y: auto;
+  color: var(--muted);
+}
+
+.export progress {
+  width: 100%;
+  margin-bottom: 16px;
+  accent-color: var(--accent);
+}
+
+.export-problems {
+  max-height: 200px;
+  padding-left: 20px;
+  overflow-y: auto;
+}
