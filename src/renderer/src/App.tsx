@@ -308,11 +308,14 @@ export function App() {
   }
 
   async function saveLabels(labels: Label[]) {
+    const { labels: before, setLabels } = library
     setIsEditingLabels(false)
+    // At once, because a key can add a label while the file is still being written.
+    setLabels(labels)
     try {
       await window.api.setLabels(labels)
-      library.setLabels(labels)
     } catch {
+      setLabels(before)
       setFailure({ title: "Can't save the labels", message: 'Something went wrong. Try again.' })
     }
   }
