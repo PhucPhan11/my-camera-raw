@@ -22,5 +22,9 @@ export default defineConfig(
     files: ['src/shared/**/*.test.ts'],
     rules: { 'no-restricted-imports': 'off' }
   },
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: { console: 'readonly' } }
+  },
   prettier
 )

@@ -20,27 +20,43 @@ npm run dev
 
 ## Scripts
 
-| Command             | What it does                                                     |
-| ------------------- | ---------------------------------------------------------------- |
-| `npm run dev`       | Start the app with hot reload                                    |
-| `npm run build`     | Build into `out/`                                                |
-| `npm start`         | Run the built app                                                |
-| `npm run lint`      | Check the code with ESLint                                       |
-| `npm run format`    | Format files with Prettier (`format:check` only reports)         |
-| `npm run typecheck` | Check types                                                      |
-| `npm test`          | Run the unit tests                                               |
-| `npm run test:e2e`  | Run end-to-end tests on the built app; run `npm run build` first |
+| Command                 | What it does                                                     |
+| ----------------------- | ---------------------------------------------------------------- |
+| `npm run dev`           | Start the app with hot reload                                    |
+| `npm run build`         | Build into `out/`                                                |
+| `npm start`             | Run the built app                                                |
+| `npm run lint`          | Check the code with ESLint                                       |
+| `npm run format`        | Format files with Prettier (`format:check` only reports)         |
+| `npm run typecheck`     | Check types                                                      |
+| `npm test`              | Run the unit tests                                               |
+| `npm run test:e2e`      | Run end-to-end tests on the built app; run `npm run build` first |
+| `npm run check:harness` | Check that the docs still match the code                         |
+| `npm run graph:setup`   | Set up the optional knowledge graph, see below                   |
 
 ## Project layout
 
-| Path           | Contents                                                       |
-| -------------- | -------------------------------------------------------------- |
-| `src/main`     | Electron main process: windows and file access                 |
-| `src/preload`  | The typed `window.api` bridge between the page and main        |
-| `src/renderer` | React user interface, with no direct access to Node or files   |
-| `src/shared`   | Code used by both sides, with no Electron or Node dependencies |
-| `tests/e2e`    | Playwright tests that drive the real app                       |
-| `example`      | A sample photo and its `.xmp` sidecar                          |
+| Path            | Contents                                                       |
+| --------------- | -------------------------------------------------------------- |
+| `src/main`      | Electron main process: windows and file access                 |
+| `src/preload`   | The typed `window.api` bridge between the page and main        |
+| `src/renderer`  | React user interface, with no direct access to Node or files   |
+| `src/shared`    | Code used by both sides, with no Electron or Node dependencies |
+| `tests/e2e`     | Playwright tests that drive the real app                       |
+| `example`       | A sample photo and its `.xmp` sidecar                          |
+| `scripts`       | Checks for the docs, and commands for the knowledge graph      |
+| `docs/failures` | Problems that happened before, and how to notice them          |
+
+## Working with AI tools
+
+[AGENTS.md](AGENTS.md) tells AI coding tools how this project works, and `CLAUDE.md` imports it for Claude Code. CI fails if these docs mention files, commands or IPC calls that no longer exist.
+
+Optionally, [graphify](https://graphify.com) gives AI tools a map of the code. Install it with `uv tool install graphifyy`, then run:
+
+```sh
+npm run graph:setup
+```
+
+This builds the graph in `graphify-out/` and adds local Git hooks that keep it up to date. Nothing it creates is committed. To turn it off, delete `graphify-out/`: without a graph, the hooks do nothing.
 
 ## Example photo
 

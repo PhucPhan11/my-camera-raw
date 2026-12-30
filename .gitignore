@@ -10,3 +10,8 @@ playwright-report/
 .env.*
 .DS_Store
 Thumbs.db
+.idea/
+
+# Local to each computer, see "Knowledge graph" in AGENTS.md
+graphify-out/
+.claude/settings.local.json

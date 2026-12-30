@@ -1,0 +1,3 @@
+# Files that add nothing useful to the knowledge graph. Files ignored by git are skipped anyway.
+example/
+package-lock.json

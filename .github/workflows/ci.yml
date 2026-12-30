@@ -27,6 +27,8 @@ jobs:
             run: npm run typecheck
           - name: Unit tests
             run: npm test
+          - name: Harness
+            run: npm run check:harness
           - name: Build and e2e
             run: npm run build && npm run test:e2e
             electron: true
