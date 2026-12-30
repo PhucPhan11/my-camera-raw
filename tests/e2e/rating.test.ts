@@ -125,6 +125,18 @@ test('renames and adds labels, and keeps them after a restart', async () => {
   // Keys that are typed here must not rate photos.
   await dialog.getByLabel('Name of label 2').fill('')
   await dialog.getByLabel('Name of label 2').pressSequentially('Top 5')
+  // The new names count at once, even if writing them takes a while.
+  await app.evaluate(({ ipcMain }) => {
+    const slow = ipcMain as unknown as {
+      _invokeHandlers: Map<string, (...values: unknown[]) => Promise<unknown>>
+    }
+    const save = slow._invokeHandlers.get('labels:set')
+    if (!save) throw new Error('No handler')
+    slow._invokeHandlers.set('labels:set', async (...values) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      return save(...values)
+    })
+  })
   await dialog.getByRole('button', { name: 'Save' }).click()
   await isRated('IMG_1.ARW', 'not rated')
 
@@ -133,6 +145,8 @@ test('renames and adds labels, and keeps them after a restart', async () => {
   await isRated('IMG_1.ARW', 'not rated, label Khách chọn')
   expect(await readFile(join(folder, 'IMG_1.xmp'), 'utf8')).toContain('xmp:Label="Khách chọn"')
 
+  const saved = join(root, 'settings', 'labels.json')
+  await expect.poll(() => readFile(saved, 'utf8').catch(() => '')).toContain('Khách chọn')
   await app.close()
   await start()
   await page.getByLabel('with').selectOption('Khách chọn')

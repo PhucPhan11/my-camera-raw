@@ -433,9 +433,165 @@ dialog h2 {
   min-height: 0;
 }
 
+.sidebar,
+.only-settings {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.only-settings {
+  flex: 1;
+  min-width: 0;
+}
+
 .sidebar {
   flex: 0 0 340px;
   border-left: 1px solid var(--border);
+}
+
+/* Stays above the settings, so that it can be seen while they change. */
+.scope {
+  flex: none;
+  padding: 8px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.scope-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.scope-tools button {
+  padding: 2px 8px;
+  font-size: 0.85em;
+}
+
+.scope-tools button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.scope-tools label,
+.scope-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.scope-tools label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.scope-chart {
+  position: relative;
+  height: 120px;
+  background: #161616;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.scope-chart > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Where all three overlap, the colors add up to gray. */
+.scope-chart path {
+  mix-blend-mode: screen;
+}
+
+.histogram-red {
+  fill: #b03030;
+}
+
+.histogram-green {
+  fill: #2f9a3f;
+}
+
+.histogram-blue {
+  fill: #3552c8;
+}
+
+.scope-region {
+  fill: #2f2f2f;
+}
+
+.scope-drag {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.clipping {
+  position: absolute;
+  top: 3px;
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.clipping:hover {
+  background: #333;
+}
+
+.clipping[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.clipping svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.clipping-dark {
+  left: 3px;
+}
+
+.clipping-bright {
+  right: 3px;
+}
+
+.vectorscope {
+  position: relative;
+  height: 100%;
+  aspect-ratio: 1;
+  margin: 0 auto;
+}
+
+.vectorscope svg,
+.vectorscope canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The same margin that the lines around it have. */
+.vectorscope canvas {
+  padding: 2.4%;
+}
+
+.scope-line {
+  fill: none;
+  stroke: #444;
+  stroke-width: 0.015;
+}
+
+.scope-mark {
+  fill: var(--muted);
+  font-size: 0.16px;
+  text-anchor: middle;
+  dominant-baseline: central;
 }
 
 /* Columns make every change five times slower to lay out, and here only one would fit. */

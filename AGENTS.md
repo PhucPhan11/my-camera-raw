@@ -20,13 +20,13 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 | `src/renderer`   | React interface. It has no access to Node or files                                                   |
 | `src/shared`     | Types, the photo reader, color math, the XMP parser, the panel table and editing. Used by both sides |
 | `tests/e2e`      | Playwright tests that drive the built app. Unit tests sit next to the code they cover                |
-| `tests/support`  | Builds small photo files for tests                                                                   |
+| `tests/support`  | Builds small photo files and a color chart for tests                                                 |
 | `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                                      |
 | `scripts`        | The checks and graph commands described below                                                        |
 
 Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
 
-A RAW photo is then decoded: `render/useRendering.ts` in the page gets the file with `getRaw`, `render/decode.worker.ts` unpacks the sensor data with LibRaw, and `render/renderer.ts` turns it into a picture on the graphics card with the programs in `render/shaders.ts`. `src/shared/color/look.ts` reads the settings for it. Until then, or if it fails, the preview of the camera is shown. See `docs/decisions/rendering.md`.
+A RAW photo is then decoded: `render/useRendering.ts` in the page gets the file with `getRaw`, `render/decode.worker.ts` unpacks the sensor data with LibRaw, and `render/renderer.ts` turns it into a picture on the graphics card with the programs in `render/shaders.ts`. `src/shared/color/look.ts` reads the settings for it. `ScopePanel.tsx` shows the histogram and the vectorscope, with the counting in `src/shared/color/scope.ts`. Until then, or if it fails, the preview of the camera is shown. See `docs/decisions/rendering.md`.
 
 `src/shared/photo/info.ts` reads the values of the "Photo Info" panel. RAW photos keep their settings in a sidecar with the same name. JPEG photos keep them inside the file.
 
