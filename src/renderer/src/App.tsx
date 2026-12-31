@@ -11,6 +11,7 @@ import type {
 } from '../../shared/api'
 import { NEUTRAL, prepareDevelop } from '../../shared/color/develop'
 import { lookOf } from '../../shared/color/look'
+import { COPY_GROUPS } from '../../shared/edit/copy'
 import type { Edits } from '../../shared/edit/edits'
 import { DEFAULT_EXPORT } from '../../shared/export/options'
 import type { Label } from '../../shared/library/labels'
@@ -18,6 +19,8 @@ import type { RatingChange } from '../../shared/library/rating'
 import type { Selection } from '../../shared/library/selection'
 import { buildPanels } from '../../shared/xmp/panels'
 import type { Setting } from '../../shared/xmp/values'
+import { BatchDialog } from './components/BatchDialog'
+import { BatchNotice, UndoDialog, type BatchReport } from './components/BatchNotice'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { ExportDialog } from './components/ExportDialog'
 import { InfoPanel } from './components/InfoPanel'
@@ -28,6 +31,7 @@ import { PhotoView } from './components/PhotoView'
 import { ScopePanel } from './components/ScopePanel'
 import { SettingsPanel } from './components/SettingsPanel'
 import type { Warnings } from './render/renderer'
+import { undoBatch, type BatchKind, type BatchResult } from './useBatch'
 import { useDecoded } from './useDecoded'
 import type { ExportTarget } from './useExport'
 import { useEdits } from './useEdits'
@@ -53,12 +57,17 @@ const SAVE_ERRORS: Record<SaveError, string> = {
 
 const NO_SETTINGS: Setting[] = []
 
+const ALL_GROUPS: ReadonlySet<string> = new Set(COPY_GROUPS.map(({ title }) => title))
+
 const FOLDER_ERRORS = {
   'no-photos': 'It has no ARW or JPEG photos. Photos in folders inside it are not listed.',
   unreadable: 'It could not be read. Check that you have access to it.'
 }
 
 type Failure = { title: string; message: string }
+
+/** Several photos that will be changed after one of them. */
+type Batching = { kind: BatchKind; targets: ExportTarget[]; sourceId: string | undefined }
 
 /**
  * `discard`: going on would lose changes. `proceed` does what the user asked for.
@@ -78,7 +87,13 @@ export function App() {
   const [isEditingLabels, setIsEditingLabels] = useState(false)
   const [exporting, setExporting] = useState<ExportTarget[]>()
   const [exportOptions, setExportOptions] = useState(DEFAULT_EXPORT)
-  const { watermark, setWatermark, save: storeWatermark } = useWatermark()
+  const { watermark, setWatermark, save: storeWatermark, isLoaded } = useWatermark()
+  const [batching, setBatching] = useState<Batching>()
+  const [copyGroups, setCopyGroups] = useState(ALL_GROUPS)
+  /** What the last batch did, until it is closed or another folder is opened. */
+  const [batch, setBatch] = useState<BatchReport>()
+  /** How many photos were undone already, while that is running. */
+  const [undoCount, setUndoCount] = useState<number>()
   /** Ratings that are being saved. */
   const [ratingCount, setRatingCount] = useState(0)
   const library = useLibrary()
@@ -211,6 +226,7 @@ export function App() {
       requests.current++
       show(result.file)
       library.open(undefined)
+      setBatch(undefined)
       setView('photo')
       return undefined
     })
@@ -225,6 +241,7 @@ export function App() {
       requests.current++
       show(undefined)
       library.open({ name: result.folderName, photos: result.photos })
+      setBatch(undefined)
       setView('grid')
       return undefined
     })
@@ -301,6 +318,43 @@ export function App() {
     }
   }
 
+  function startBatch(kind: BatchKind) {
+    const targets = exportTargets.map(({ id, fileName }) => ({ id, fileName }))
+    const { active } = library.selection
+    const sourceId = targets.some(({ id }) => id === active) ? active : targets[0]?.id
+    const start = () => setBatching({ kind, targets, sourceId })
+    // Unsaved changes of the source are copied too. Those of another photo would be in the way.
+    const id = file?.id
+    if (!hasChanges || id === undefined || id === sourceId) return start()
+    if (!targets.some((target) => target.id === id)) return start()
+    leaveFile(() => {
+      setQuestion(undefined)
+      void loadPhoto(id).then(start)
+    })
+  }
+
+  function finishBatch(kind: BatchKind, result?: BatchResult) {
+    setBatching(undefined)
+    if (!result) return
+    setBatch({ kind, ...result })
+    // The file of the open photo can have other settings now.
+    if (file && result.applied.some(({ id }) => id === file.id)) void loadPhoto(file.id)
+  }
+
+  async function undoLastBatch() {
+    if (!batch) return
+    setUndoCount(0)
+    try {
+      const unsavedId = hasChanges ? file?.id : undefined
+      const result = await undoBatch(batch.applied, unsavedId, setUndoCount)
+      setBatch({ kind: 'undo', ...result })
+      const isRead = file && batch.applied.some(({ id }) => id === file.id)
+      if (isRead && file.id !== unsavedId) await loadPhoto(file.id)
+    } finally {
+      setUndoCount(undefined)
+    }
+  }
+
   function hideSelected() {
     changeView({ hidden: new Set([...library.hidden, ...library.selection.selected]) })
   }
@@ -359,9 +413,16 @@ export function App() {
     latest.current = { save, hideSelected, rateWithKey, showRatings, folder: library.folder }
   })
 
+  const hasDialog =
+    question !== undefined ||
+    isEditingLabels ||
+    exporting !== undefined ||
+    batching !== undefined ||
+    undoCount !== undefined
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || question || isEditingLabels || exporting) return
+      if (event.altKey || hasDialog) return
       const field = event.target instanceof HTMLInputElement ? event.target : undefined
       const isTyping = field !== undefined && 'draft' in field.dataset
       const key = event.key.toLowerCase()
@@ -389,7 +450,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [question, isEditingLabels, exporting, hasFolder, isGrid, undo, redo])
+  }, [hasDialog, hasFolder, isGrid, undo, redo])
 
   const photoList = (kind: 'grid' | 'strip') => (
     <PhotoList
@@ -441,7 +502,11 @@ export function App() {
             </>
           )}
           {(hasFolder || file?.photo) && (
-            <button type="button" onClick={startExport} disabled={exportTargets.length === 0}>
+            <button
+              type="button"
+              onClick={startExport}
+              disabled={exportTargets.length === 0 || !isLoaded}
+            >
               Export…
             </button>
           )}
@@ -466,6 +531,16 @@ export function App() {
           <strong>{failure.title}</strong>
           <span>{failure.message}</span>
         </div>
+      )}
+      {batch && (
+        <BatchNotice
+          report={batch}
+          onUndo={() => void undoLastBatch()}
+          onClose={() => setBatch(undefined)}
+        />
+      )}
+      {batch && undoCount !== undefined && (
+        <UndoDialog count={undoCount} total={batch.applied.length} />
       )}
       {question?.kind === 'discard' && (
         <ConfirmDialog
@@ -501,6 +576,15 @@ export function App() {
             setExporting(undefined)
             void saveWatermark()
           }}
+        />
+      )}
+      {batching && (
+        <BatchDialog
+          {...batching}
+          open={file && { file, settings: current, hasChanges }}
+          groups={copyGroups}
+          onGroups={setCopyGroups}
+          onClose={(result) => finishBatch(batching.kind, result)}
         />
       )}
       {isEditingLabels && (
@@ -578,6 +662,7 @@ export function App() {
           onHide={hideSelected}
           onRate={(change) => void rate(change)}
           onEditLabels={() => setIsEditingLabels(true)}
+          onBatch={startBatch}
         />
       )}
       {hasFolder && !isGrid && photoList('strip')}

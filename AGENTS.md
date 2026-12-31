@@ -42,6 +42,8 @@ The watermark of an export is a setting of this app: `useWatermark.ts` → `src/
 
 A folder is listed at once, and everything else about its photos is read later, a few at a time. `useLibrary.ts` keeps the order, selection and hidden photos with the functions in `src/shared/library`. `PhotoList.tsx` draws only the photos in view, and `thumbnail-cache.ts` makes their thumbnails. See `docs/decisions/folders.md`.
 
+Changing several photos after one of them goes: `BatchDialog.tsx` → `useBatch.ts`, which reads the photos with `openPhoto`, works out every change with `src/shared/edit/copy.ts` or `match.ts`, and saves them one after the other with `saveSettings`. `BatchNotice.tsx` offers to undo all of it. See `docs/decisions/batch.md`.
+
 Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves them at once with `saveXmpFile`, on top of whatever is in the file. A label is only a name in the file. Its color is a setting of this app, see `src/main/labels.ts`. `src/shared/library/arrange.ts` filters and sorts.
 
 ### IPC calls
@@ -87,6 +89,7 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.
 - XMP values keep their original text in `raw`, so `+0.63` is shown as written.
 - One action, such as a whole drag, is one step to undo. `useEdits.ts` counts actions, so components only call `set` and `reset`.
+- A change of several photos shows every change before it writes anything. Its undo only touches photos that still have the values that it wrote.
 - A missing setting is shown as "Not set", never as `0`.
 - TypeScript stays at 6.0.x until typescript-eslint supports version 7.
 - This repository is public. Do not commit paths from your computer, or RAW photos that contain GPS data.
@@ -117,6 +120,7 @@ Read the matching note in `docs/failures/` before working in one of these areas.
 - [The mouse of the computer disturbed e2e tests](docs/failures/system-mouse-in-tests.md)
 - [The graph said it was current, but was not](docs/failures/graph-refresh-race.md)
 - [JPEG photos were turned twice](docs/failures/jpeg-turned-twice.md)
+- [A late answer replaced what the user had chosen](docs/failures/late-answers.md)
 - [Stacked pull request merged into the wrong branch](docs/failures/stacked-pr-wrong-base.md)
 
 ## Knowledge graph

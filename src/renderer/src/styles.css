@@ -1089,6 +1089,122 @@ dialog h2 {
   accent-color: var(--accent);
 }
 
+/* The list of photos scrolls, and the buttons below it always stay in view. */
+.batch-setup .dialog-buttons {
+  padding-top: 16px;
+}
+
+.batch-setup[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100vw - 32px);
+  max-width: none;
+  max-height: calc(100vh - 32px);
+}
+
+.batch-setup form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.batch-body {
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 2px 8px;
+  overflow-y: auto;
+}
+
+.batch-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 12px;
+}
+
+.batch-source select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--text);
+  background: #1b1b1b;
+  border: 1px solid #555;
+  border-radius: 4px;
+}
+
+.batch-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 12px;
+  margin: 12px 0 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.batch-groups label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.batch-choose {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 8px;
+}
+
+.batch-choose button {
+  padding: 2px 12px;
+}
+
+.batch-note,
+.batch-unchanged {
+  color: var(--muted);
+}
+
+.batch-list,
+.batch-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.batch-list > li {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border);
+}
+
+.batch-list ul {
+  padding: 4px 0 4px 16px;
+}
+
+.batch-notice {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 16px;
+  background: #24364d;
+}
+
+.batch-notice > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Hundreds of photos must not push the grid out of the window. */
+.batch-notice ul {
+  max-height: 80px;
+  margin: 4px 0 0;
+  padding-left: 20px;
+  overflow-y: auto;
+}
+
 .export-problems {
   max-height: 200px;
   padding-left: 20px;

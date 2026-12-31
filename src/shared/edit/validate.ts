@@ -4,7 +4,8 @@ import { PRESET_NAMES } from './edits'
 
 export type SettingChanges = Readonly<Record<string, PropertyChange>>
 
-const EDITABLE: ReadonlySet<string> = new Set([
+/** The settings that this app can change. */
+export const EDITABLE: ReadonlySet<string> = new Set([
   ...PANELS.flatMap((panel) =>
     panel.groups.flatMap((group) =>
       group.settings.flatMap(({ name, range, names }) => (range || names ? [name] : []))
