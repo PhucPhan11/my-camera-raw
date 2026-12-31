@@ -98,11 +98,22 @@ function lookUp(table: ToneTable, light: number): number {
   return (from + (to - from) * (at - index)) ** TONE_POWER
 }
 
+/*
+ * The strengths of the sliders are close to those of Camera Raw 18.6, which was measured. See "The
+ * strengths of the sliders" in docs/decisions/rendering.md before changing them.
+ */
+
 /** How many stops Highlights and Shadows change a part of the photo, by its brightness. */
 export const LOCAL = {
-  highlights: { stops: 1.3, from: -3.5, to: 0.5 },
-  shadows: { stops: 1.5, from: -7, to: -1.5 }
+  highlights: { stops: 1.6, from: -5.7, to: 2 },
+  shadows: { stops: 3.2, from: -12, to: -1.7 }
 } as const
+
+/** How many stops Whites changes a tone, by its brightness. Brightening is stronger. */
+const WHITES = { brighter: 1.4, darker: 0.9, from: -6, to: 2 }
+
+/** Vibrance changes strong colors less, and strengthens red and orange less, which protects skin. */
+export const VIBRANCE_LOSS = { strong: 0.2, red: 0.8 } as const
 
 /** `area` is the brightness around a pixel, in stops. 0 is the light that is just white. */
 export function localStops(area: number, highlights: number, shadows: number): number {
@@ -116,21 +127,27 @@ export function localStops(area: number, highlights: number, shadows: number): n
 /** The steps that only depend on the brightness, as one curve from light to the eye. */
 function toneCurve(look: Look): Curve {
   const points = look.curves.all && pointCurve(look.curves.all)
+  const whites = look.whites * (look.whites > 0 ? WHITES.brighter : WHITES.darker)
   return (light) => {
-    const stops = look.whites * 0.8 * smoothstep(-3, 0.5, Math.log2(Math.max(1e-6, light)))
+    const area = Math.log2(Math.max(1e-6, light))
+    const stops = whites * smoothstep(WHITES.from, WHITES.to, area)
     let value = toEye(baseCurve(light * 2 ** stops))
     value = applyBlacks(value, look.blacks)
-    // Around the middle, which stays the same. Up to 1.6, the curve never goes down.
-    value += look.contrast * 1.6 * value * (1 - value) * (value - 0.5)
+    // Around a middle that stays the same. Up to 1.8, the curve never goes down.
+    value += look.contrast * 1.8 * value * (1 - value) * (value - 0.45)
     value = applyParametric(value, look.parametric)
     return points ? points(value) : value
   }
 }
 
 function applyBlacks(value: number, blacks: number): number {
-  const amount = blacks * 0.12 * (1 - value) ** 4
-  // Negative values make dark tones black. Positive ones brighten them, but keep black black.
-  return Math.max(0, value + (blacks > 0 ? (amount * value) / (value + 0.03) : amount))
+  if (blacks > 0) {
+    // Brightens dark tones most, but keeps black black.
+    return value + (blacks * 0.24 * (1 - value) ** 1.3 * value) / (value + 0.22)
+  }
+  // Moves the point where black starts, so that dark tones become black. It begins gently.
+  const black = 0.2 * (-blacks) ** 1.5
+  return Math.max(0, (value - black) / (1 - black))
 }
 
 /** Each slider moves its own part of the curve most, and the parts beside it a little. */
@@ -169,7 +186,8 @@ export function prepareDevelop(look: Look, profile: CameraProfile): Develop {
       green: channelTable(curves.green),
       blue: channelTable(curves.blue)
     },
-    vibrance: look.vibrance,
+    // Strengthening colors begins gently.
+    vibrance: look.vibrance > 0 ? look.vibrance ** 1.6 : look.vibrance,
     saturation: look.saturation
   }
 }
@@ -191,10 +209,12 @@ function applyTone(color: Vector, table: ToneTable): Vector {
 }
 
 function applySaturation(color: Vector, { vibrance, saturation }: Develop): Vector {
-  const high = Math.max(...color)
-  const current = high > 0 ? 1 - Math.min(...color) / high : 0
-  // Vibrance changes pale colors most, so that strong ones do not lose their details.
-  const factor = (1 + saturation) * (1 + vibrance * 0.8 * (1 - current))
+  const [r, g, b] = color
+  const high = Math.max(r, g, b)
+  const current = high > 0 ? 1 - Math.min(r, g, b) / high : 0
+  const red = high > 0 && vibrance > 0 ? Math.max(0, r - Math.max(g, b)) / high : 0
+  const reach = 1 - VIBRANCE_LOSS.strong * current - VIBRANCE_LOSS.red * red
+  const factor = (1 + saturation) * (1 + vibrance * reach)
   const gray = dot(color, LUMA)
   return mapVector(color, (value) => Math.max(0, gray + (value - gray) * factor))
 }

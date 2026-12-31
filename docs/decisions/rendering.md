@@ -43,9 +43,27 @@ The package has a small team, so its version is fixed. Only `src/renderer/src/re
 - The camera matrix comes from LibRaw, which has the one that Adobe publishes for each camera.
 - Sensor data looks dark and flat. `baseCurve` in `src/shared/color/curves.ts` is close to the JPEG that the camera of the example makes.
 - **It is not the look of Camera Raw.** Adobe's profiles and formulas are not public. The colors are close, but not the same.
-- The strengths of the sliders are our own choice, made by eye. `never makes a brighter place darker` in `src/shared/color/develop.test.ts` checks that no combination of them turns tones around.
+- `never makes a brighter place darker` in `src/shared/color/develop.test.ts` checks that no combination of the sliders turns tones around.
 - Temperature and Tint start at the light that the camera assumed. If only one is set, the other one is saved too, because Camera Raw could assume something else.
 - Colors that an sRGB screen cannot show are cut off, so very strong blue or purple light loses some detail.
+
+## The strengths of the sliders
+
+They are fitted to Camera Raw 18.6. The example was opened in both programs, with one slider at a time at ±100 and ±50 (Exposure at ±2), and everything off that this app does not show. The table compares how much each slider changes the brightness, from 0 to 100, of the picture without settings. It is the largest difference between both programs in any range of ten steps of brightness.
+
+| Slider     | Before, ±100 | Now, ±100 | Now, ±50 |
+| ---------- | ------------ | --------- | -------- |
+| Highlights | 8.2          | 2.8       | 0.9      |
+| Shadows    | 4.8          | 2.3       | 1.2      |
+| Whites     | 10.4         | 2.6       | 1.8      |
+| Blacks     | 18.7         | 1.7       | 1.3      |
+| Contrast   | 4.8          | 2.3       | 1.1      |
+
+- Vibrance strengthens red and orange less, which protects skin, and its first half does less than its second one. Its strength is within about 0.2 of the factor in Camera Raw for most hues, but it strengthens cyan and strong blue less.
+- Exposure and Saturation were close already and did not change.
+- The sliders were compared, not the look without settings, which still differs.
+- **All of this comes from one photo.** Camera Raw may adapt some sliders to the photo, so others can differ more.
+- Photoshop can be controlled by a script: `CameraRAWOpenOptions` with `CameraRAWSettingsType.SELECTEDIMAGE` opens a photo with its sidecar.
 
 ## What was measured
 

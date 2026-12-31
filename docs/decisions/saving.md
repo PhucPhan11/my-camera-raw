@@ -33,4 +33,8 @@ An XMP file can hold data that this app does not know, such as masks, history or
 ## Limits
 
 - The check in step 6 and the rename are two steps. Another program could save in between, within a few milliseconds.
-- The example file seems to have been written by a tool. Whether Camera Raw reads a saved file as expected needs a check by a person.
+- The example file seems to have been written by a tool, so it does not show what Camera Raw itself writes.
+
+## Checked with Camera Raw
+
+Camera Raw 18.6 opened two photos that this app had saved, one with an older sidecar and one without. Exposure, Highlights and one point of the curve were changed. Camera Raw used every value of both files. Only `Version` and `AlreadyApplied` were different in its result, and Camera Raw writes those itself.
