@@ -87,7 +87,7 @@ export function App() {
   const [isEditingLabels, setIsEditingLabels] = useState(false)
   const [exporting, setExporting] = useState<ExportTarget[]>()
   const [exportOptions, setExportOptions] = useState(DEFAULT_EXPORT)
-  const { watermark, setWatermark, save: storeWatermark } = useWatermark()
+  const { watermark, setWatermark, save: storeWatermark, isLoaded } = useWatermark()
   const [batching, setBatching] = useState<Batching>()
   const [copyGroups, setCopyGroups] = useState(ALL_GROUPS)
   /** What the last batch did, until it is closed or another folder is opened. */
@@ -502,7 +502,11 @@ export function App() {
             </>
           )}
           {(hasFolder || file?.photo) && (
-            <button type="button" onClick={startExport} disabled={exportTargets.length === 0}>
+            <button
+              type="button"
+              onClick={startExport}
+              disabled={exportTargets.length === 0 || !isLoaded}
+            >
               Export…
             </button>
           )}

@@ -6,13 +6,19 @@ import { DEFAULT_WATERMARK } from '../../shared/export/watermark'
 /** The watermark for exports. It is kept for the next start of the app, once `save` was called. */
 export function useWatermark() {
   const [watermark, setWatermark] = useState(DEFAULT_WATERMARK)
+  /** Before this, a change would be lost when the saved watermark arrives. */
+  const [isLoaded, setIsLoaded] = useState(false)
   const saved = useRef(watermark)
 
   useEffect(() => {
-    void window.api.getWatermark().then((stored) => {
-      saved.current = stored
-      setWatermark(stored)
-    })
+    window.api
+      .getWatermark()
+      .then((stored) => {
+        saved.current = stored
+        setWatermark(stored)
+      })
+      .catch((error: unknown) => console.warn('Cannot read the watermark.', error))
+      .finally(() => setIsLoaded(true))
   }, [])
 
   const save = useCallback(async () => {
@@ -21,7 +27,7 @@ export function useWatermark() {
     saved.current = watermark
   }, [watermark])
 
-  return { watermark, setWatermark, save }
+  return { watermark, setWatermark, save, isLoaded }
 }
 
 const ADD_ERRORS: Record<Extract<AddLogoResult, { status: 'failed' }>['error'], string> = {
@@ -39,7 +45,9 @@ export function useLogos(id: string | undefined, onChoose: (id: string | undefin
   const [error, setError] = useState<string>()
 
   useEffect(() => {
-    window.api.getLogos().then(setLogos, () => setLogos([]))
+    // A logo can be added before this list arrives, and then a newer one is there already.
+    const show = (first: Logo[]) => setLogos((newer) => newer ?? first)
+    window.api.getLogos().then(show, () => show([]))
   }, [])
 
   useEffect(() => {

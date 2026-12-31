@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import type { Api } from '../../src/shared/api'
 import { apply } from '../../src/shared/color/matrix'
 import { convert, decodeSrgb, DISPLAY_P3, encodeSrgb, SRGB } from '../../src/shared/color/spaces'
 import { iccProfile } from '../../src/shared/export/icc'
@@ -528,6 +529,46 @@ test('explains what is missing or wrong before it starts', async () => {
   await expect(startButton()).toBeDisabled()
   await mark('Logo').getByRole('checkbox').uncheck()
   await expect(startButton()).toBeEnabled()
+})
+
+test('keeps what is chosen when saved data arrives late', async () => {
+  // Both answers wait for the test. See docs/failures/late-answers.md.
+  await app.evaluate(({ ipcMain }) => {
+    const slow = ipcMain as unknown as {
+      _invokeHandlers: Map<string, (...values: unknown[]) => Promise<unknown>>
+    }
+    for (const channel of ['watermark:get', 'logo:list']) {
+      const answer = slow._invokeHandlers.get(channel)
+      if (!answer) throw new Error('No handler')
+      const waiting = new Promise<void>((resolve) =>
+        ipcMain.once(`test:${channel}`, () => resolve())
+      )
+      slow._invokeHandlers.set(channel, async (...values) => {
+        const result = await answer(...values)
+        await waiting
+        return result
+      })
+    }
+  })
+  const release = async (channel: string) => {
+    await app.evaluate(({ ipcMain }, name) => ipcMain.emit(`test:${name}`), channel)
+    // Another answer and two frames later, the page has shown the late one.
+    await page.evaluate(async () => {
+      await (window as unknown as { api: Api }).api.getAppInfo()
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    })
+  }
+  await page.reload()
+  await openRaw()
+  await expect(page.getByRole('button', { name: 'Export…' })).toBeDisabled()
+  await release('watermark:get')
+  await openDialog()
+  await addLogo(
+    buildPng(20, 20, () => ORANGE),
+    { size: 10 }
+  )
+  await release('logo:list')
+  await expect(mark('Logo').getByRole('combobox').locator('option:checked')).toHaveText('logo')
 })
 
 test('fits into small and large windows', async () => {
