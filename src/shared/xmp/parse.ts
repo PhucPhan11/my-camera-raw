@@ -1,5 +1,5 @@
 import { DOMParser, onErrorStopParsing, type Document, type Element } from '@xmldom/xmldom'
-import { NS } from './names'
+import { NS, OWN_PREFIX } from './names'
 import { convertList, convertText, type Setting, type Structure } from './values'
 
 /** Attributes in these say how to read the XML. They are not data. */
@@ -9,7 +9,7 @@ const XML_ONLY: ReadonlySet<string> = new Set([NS.xmlns, NS.xml, NS.rdf])
 const MAX_DEPTH = 12
 
 export interface XmpData {
-  /** Camera Raw settings. Empty if the document has none. */
+  /** Camera Raw settings, and those of this app itself. Empty if the document has none. */
   settings: Setting[]
   /** The description of the photo, `dc:description`. */
   caption?: string
@@ -51,18 +51,16 @@ export function parseXmp(xml: string): ParseResult {
         if (namespaceURI === NS.exif && localName?.startsWith('GPSL')) hasLocation = true
         if (namespaceURI === NS.dc && localName === 'description') caption = value
         if (namespaceURI === NS.xmp && localName) xmp.set(localName, value)
-        if (namespaceURI === NS.crs && localName) {
-          settings.set(localName, { name: localName, raw: value, value: convertText(value) })
-        }
+        const name = settingName(namespaceURI, localName)
+        if (name) settings.set(name, { name, raw: value, value: convertText(value) })
       }
       for (const element of childElements(description)) {
         const { namespaceURI, localName } = element
         if (namespaceURI === NS.exif && localName?.startsWith('GPSL')) hasLocation = true
         if (namespaceURI === NS.dc && localName === 'description') caption = readCaption(element)
         if (namespaceURI === NS.xmp && localName) xmp.set(localName, element.textContent ?? '')
-        if (element.namespaceURI === NS.crs && element.localName) {
-          settings.set(element.localName, readElement(element.localName, element))
-        }
+        const name = settingName(namespaceURI, localName)
+        if (name) settings.set(name, readElement(name, element))
       }
     }
   }
@@ -75,6 +73,13 @@ export function parseXmp(xml: string): ParseResult {
     label: xmp.get('Label')?.trim() || undefined,
     hasLocation
   }
+}
+
+/** The name of a setting inside the app, or `undefined` for other properties. */
+function settingName(namespace: string | null, name: string | null): string | undefined {
+  if (!name) return undefined
+  if (namespace === NS.crs) return name
+  return namespace === NS.mcr ? OWN_PREFIX + name : undefined
 }
 
 function toRating(text: string | undefined): number | undefined {

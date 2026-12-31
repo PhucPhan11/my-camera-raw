@@ -1,3 +1,5 @@
+import { GLOW_STYLES } from '../color/glow'
+import { GLOW } from './names'
 import type { Setting } from './values'
 
 export interface Range {
@@ -27,6 +29,10 @@ export interface SettingDefinition {
 
 export interface GroupDefinition {
   title?: string
+  /** What the user should know about these settings. */
+  note?: string
+  /** Settings of this app itself. They are hidden when they are missing and cannot be added. */
+  isOwn?: boolean
   settings: SettingDefinition[]
 }
 
@@ -41,7 +47,7 @@ export interface PanelRow extends SettingDefinition {
 
 export interface Panel {
   title: string
-  groups: { title?: string; rows: PanelRow[] }[]
+  groups: { title?: string; note?: string; rows: PanelRow[] }[]
 }
 
 const SIGNED: Range = { min: -100, max: 100 }
@@ -96,7 +102,8 @@ export const PREVIEWED: ReadonlySet<string> = new Set([
   'ParametricShadows',
   'ParametricShadowSplit',
   'ParametricMidtoneSplit',
-  'ParametricHighlightSplit'
+  'ParametricHighlightSplit',
+  ...Object.values(GLOW)
 ])
 
 /** These only describe the file. They would not change the picture anywhere. */
@@ -334,6 +341,22 @@ export const PANELS: readonly PanelDefinition[] = [
             names: { '1': 'Highlight Priority', '2': 'Color Priority', '3': 'Paint Overlay' }
           }
         ]
+      },
+      {
+        title: 'Glow',
+        note: 'Only this app knows these settings. Camera Raw and Lightroom ignore them.',
+        isOwn: true,
+        settings: [
+          {
+            name: GLOW.style,
+            label: 'Style',
+            names: Object.fromEntries(GLOW_STYLES.map((style) => [style, style]))
+          },
+          slider(GLOW.amount, 'Amount', PERCENT),
+          slider(GLOW.range, 'Range', HALF),
+          slider(GLOW.spread, 'Spread', HALF),
+          slider(GLOW.warmth, 'Warmth', SIGNED)
+        ]
       }
     ]
   },
@@ -416,8 +439,13 @@ export function buildPanels(
   const panels: Panel[] = PANELS.map((panel) => ({
     title: panel.title,
     groups: panel.groups
+      .filter(
+        ({ isOwn, settings }) =>
+          !isOwn || canEdit || settings.some(({ name }) => remaining.has(name))
+      )
       .map((group) => ({
         title: group.title,
+        note: group.note,
         rows: group.settings.flatMap((definition): PanelRow[] => {
           const setting = remaining.get(definition.name)
           remaining.delete(definition.name)

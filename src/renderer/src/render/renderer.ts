@@ -1,5 +1,6 @@
 import type { Develop } from '../../../shared/color/develop'
 import { TONE_STEPS } from '../../../shared/color/develop'
+import { GLOW_PASSES, glowRadius } from '../../../shared/color/glow'
 import type { Matrix, Vector } from '../../../shared/color/matrix'
 import { convert, PRO_PHOTO, SRGB, type RgbSpace } from '../../../shared/color/spaces'
 import { exportSize } from '../../../shared/export/options'
@@ -7,7 +8,18 @@ import { swapsSides, toStored, type Orientation } from '../../../shared/photo/or
 import type { PixelSize } from '../../../shared/photo/read'
 import type { Crop } from '../../../shared/photo/sensor'
 import type { SensorData } from './sensor-data'
-import { BLUR, BRIGHTNESS, COLORS, DEVELOP, GREEN, GUIDE, VERTEX, VIEW } from './shaders'
+import {
+  BLUR,
+  BRIGHTNESS,
+  COLORS,
+  DEVELOP,
+  GLOW_BLUR,
+  GLOW_SOURCE,
+  GREEN,
+  GUIDE,
+  VERTEX,
+  VIEW
+} from './shaders'
 
 /** Whether to mark the places where details are lost. */
 export interface Warnings {
@@ -38,15 +50,18 @@ const FRAGMENTS = {
   brightness: BRIGHTNESS,
   blur: BLUR,
   guide: GUIDE,
+  glowSource: GLOW_SOURCE,
+  glowBlur: GLOW_BLUR,
   develop: DEVELOP
 }
 
 /** The rows of the texture with the curves. */
 const CURVES = ['all', 'red', 'green', 'blue'] as const
-const SLIDERS = ['exposure', 'highlights', 'shadows', 'vibrance', 'saturation'] as const
 
 /** The longer side of the image that is used to find the brightness around each pixel. */
 const GUIDE_SIZE = 1024
+/** The longer side of the image that the glow is made from. It is blurred, so it can be smaller. */
+const GLOW_SIZE = 512
 /** The longer side of the small picture that `measure` returns. */
 export const MEASURED_SIZE = 512
 /** How far around, as a part of the longer side. */
@@ -65,11 +80,16 @@ export class Renderer {
     texture: WebGLTexture
     /** The brightness around each place. It does not depend on the settings. */
     guide: WebGLTexture
+    /** The whole photo in the size for the glow, and two images to calculate it in. */
+    small: WebGLTexture
+    glow: readonly [WebGLTexture, WebGLTexture]
     crop: Crop
     orientation: Orientation
   }>
   /** Parts of the photo in the size that is needed. */
   private readonly views = new Map<Use, { texture: WebGLTexture; key: string }>()
+  /** The settings that the glow was calculated for. */
+  private glowKey?: string
 
   /** @throws {Error} if the graphics card cannot do what is needed. */
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -91,6 +111,8 @@ export class Renderer {
       brightness: program('brightness'),
       blur: program('blur'),
       guide: program('guide'),
+      glowSource: program('glowSource'),
+      glowBlur: program('glowBlur'),
       develop: program('develop')
     }
     this.toneTexture = this.createTexture(gl.R32F, { width: TONE_STEPS, height: CURVES.length })
@@ -143,7 +165,9 @@ export class Renderer {
     })
     gl.deleteTexture(green)
     const guide = this.createGuide(texture, sensor.crop, toLuma)
-    this.photo = { texture, guide, crop: sensor.crop, orientation }
+    const { small, size: glowSize } = this.createSmall(texture, sensor.crop, GLOW_SIZE)
+    const glow = [this.createSmooth(glowSize), this.createSmooth(glowSize)] as const
+    this.photo = { texture, guide, small, glow, crop: sensor.crop, orientation }
     if (gl.getError() !== gl.NO_ERROR) {
       this.unload()
       throw new Error('The graphics card could not load the photo')
@@ -152,10 +176,13 @@ export class Renderer {
 
   /** Gives the memory back. The canvas keeps the last picture. */
   unload(): void {
-    this.gl.deleteTexture(this.photo?.texture ?? null)
-    this.gl.deleteTexture(this.photo?.guide ?? null)
+    if (this.photo) {
+      const { texture, guide, small, glow } = this.photo
+      for (const used of [texture, guide, small, ...glow]) this.gl.deleteTexture(used)
+    }
     for (const { texture } of this.views.values()) this.gl.deleteTexture(texture)
     this.photo = undefined
+    this.glowKey = undefined
     this.views.clear()
   }
 
@@ -251,7 +278,8 @@ export class Renderer {
   ): void {
     if (!this.photo) return
     const { gl } = this
-    const { crop, guide } = this.photo
+    const { crop } = this.photo
+    const glow = this.prepareGlow(develop)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.toneTexture)
     CURVES.forEach((name, row) => {
@@ -265,19 +293,68 @@ export class Renderer {
       (set) => {
         set.texture('view', source)
         set.texture('tone', this.toneTexture)
-        set.texture('guide', guide)
+        this.setLight(set, develop)
+        if (glow && develop.glow) {
+          set.texture('glow', glow)
+          set.numbers('glowColor', develop.glow.color)
+          set.numbers('glowLoss', [develop.glow.loss])
+          set.numbers('isHalo', [Number(develop.glow.isHalo)])
+        } else set.numbers('glowColor', [0, 0, 0])
         set.place((x, y) => {
           const { x: across, y: along } = this.placeOf(view, x, y)
           return { x: (across - crop.x) / crop.width, y: (along - crop.y) / crop.height }
         })
-        set.matrix('toProPhoto', develop.toProPhoto)
         set.matrix('toScreen', convert(PRO_PHOTO, space))
-        set.numbers('toLuma', develop.toLuma)
-        for (const name of SLIDERS) set.numbers(name, [develop[name]])
+        set.numbers('vibrance', [develop.vibrance])
+        set.numbers('saturation', [develop.saturation])
         set.numbers('warnings', [Number(warnings.dark), Number(warnings.bright)])
       },
       target?.read
     )
+  }
+
+  /** What the programs need that calculate the light of a pixel, and which of it glows. */
+  private setLight(set: Program, develop: Develop): void {
+    if (!this.photo) return
+    set.texture('guide', this.photo.guide)
+    set.matrix('toProPhoto', develop.toProPhoto)
+    set.numbers('toLuma', develop.toLuma)
+    for (const name of ['exposure', 'highlights', 'shadows'] as const) {
+      set.numbers(name, [develop[name]])
+    }
+    if (develop.glow) set.numbers('glowTones', [develop.glow.from, develop.glow.to])
+  }
+
+  /**
+   * The light that spreads from bright places. It always comes from the whole photo, so that it is
+   * the same at every zoom, and in every strip of an export.
+   */
+  private prepareGlow(develop: Develop): WebGLTexture | undefined {
+    const { glow, toProPhoto, exposure, highlights, shadows } = develop
+    if (!glow || !this.photo) return undefined
+    const { crop, small, glow: textures } = this.photo
+    const [result, spare] = textures
+    const { from, to, reach } = glow
+    const key = JSON.stringify([from, to, reach, toProPhoto, exposure, highlights, shadows])
+    if (key === this.glowKey) return result
+    const size = smallSize(crop, GLOW_SIZE)
+    this.run('glowSource', result, size, (set) => {
+      set.texture('photo', small)
+      this.setLight(set, develop)
+    })
+    const radius = glowRadius(glow, Math.max(size.width, size.height))
+    const blur = (source: WebGLTexture, target: WebGLTexture, direction: [number, number]) =>
+      this.run('glowBlur', target, size, (set) => {
+        set.texture('source', source)
+        set.numbers('direction', direction)
+        set.numbers('radius', [radius])
+      })
+    for (let pass = 0; pass < GLOW_PASSES; pass++) {
+      blur(result, spare, [1, 0])
+      blur(spare, result, [0, 1])
+    }
+    this.glowKey = key
+    return result
   }
 
   /** The visible part of the photo in its final size. It stays the same while settings change. */
@@ -315,27 +392,10 @@ export class Renderer {
   /** A small image is enough, because the brightness around a pixel changes slowly. */
   private createGuide(photo: WebGLTexture, crop: Crop, toLuma: Vector): WebGLTexture {
     const { gl } = this
-    const scale = Math.min(1, GUIDE_SIZE / Math.max(crop.width, crop.height))
-    const size = {
-      width: Math.max(1, Math.round(crop.width * scale)),
-      height: Math.max(1, Math.round(crop.height * scale))
-    }
-    const small = this.createTexture(gl.RGBA16F, size)
-    this.run('view', small, size, (set) => {
-      set.texture('photo', photo)
-      set.place((x, y) => ({
-        x: crop.x + (x * crop.width) / size.width,
-        y: crop.y + (y * crop.height) / size.height
-      }))
-      set.integers('bounds', boundsOf(crop))
-    })
+    const { small, size } = this.createSmall(photo, crop, GUIDE_SIZE)
     // These need the full precision, because small differences between large numbers matter.
     const spare = [this.createTexture(gl.RG32F, size), this.createTexture(gl.RG32F, size)] as const
-    const guide = this.createTexture(gl.RG16F, size)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    const guide = this.createSmooth(size, gl.RG16F)
 
     const radius = Math.max(1, Math.round(Math.max(size.width, size.height) * GUIDE_RADIUS))
     const blur = (source: WebGLTexture, target: WebGLTexture, direction: [number, number]) =>
@@ -355,6 +415,36 @@ export class Renderer {
     blur(spare[0], guide, [0, 1])
     for (const texture of [small, ...spare]) gl.deleteTexture(texture)
     return guide
+  }
+
+  /** The whole photo, as it is stored, with its longer side at most as long as this. */
+  private createSmall(
+    photo: WebGLTexture,
+    crop: Crop,
+    longerSide: number
+  ): { small: WebGLTexture; size: PixelSize } {
+    const size = smallSize(crop, longerSide)
+    const small = this.createTexture(this.gl.RGBA16F, size)
+    this.run('view', small, size, (set) => {
+      set.texture('photo', photo)
+      set.place((x, y) => ({
+        x: crop.x + (x * crop.width) / size.width,
+        y: crop.y + (y * crop.height) / size.height
+      }))
+      set.integers('bounds', boundsOf(crop))
+    })
+    return { small, size }
+  }
+
+  /** A texture that is read between its pixels too. */
+  private createSmooth(size: PixelSize, format: GLenum = this.gl.RGBA16F): WebGLTexture {
+    const { gl } = this
+    const texture = this.createTexture(format, size)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    return texture
   }
 
   private createTexture(format: GLenum, { width, height }: PixelSize): WebGLTexture {
@@ -470,6 +560,14 @@ const boundsOf = (crop: Crop): number[] => [
   crop.x + crop.width - 1,
   crop.y + crop.height - 1
 ]
+
+function smallSize({ width, height }: PixelSize, longerSide: number): PixelSize {
+  const scale = Math.min(1, longerSide / Math.max(width, height))
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale))
+  }
+}
 
 /** The size of the upright photo. */
 export const uprightSize = ({ width, height }: PixelSize, orientation: Orientation): PixelSize =>

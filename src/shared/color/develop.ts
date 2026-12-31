@@ -1,5 +1,7 @@
 import type { CameraProfile } from './camera'
 import { baseCurve, pointCurve, type Curve, type Points } from './curves'
+import { applyGlow, glowSource, NO_GLOW, prepareGlow, type Glow, type GlowLook } from './glow'
+import { clamp, dot, LUMA, mapVector, MAX_LIGHT, smoothstep, toStops } from './light'
 import { apply, transpose, type Matrix, type Vector } from './matrix'
 import { convert, encodeSrgb, PRO_PHOTO, SRGB } from './spaces'
 import type { WhitePoint } from './temperature'
@@ -22,6 +24,7 @@ export interface Look {
   /** The part of the tone curve that has sliders. */
   parametric: ParametricCurve
   curves: Readonly<Record<'all' | 'red' | 'green' | 'blue', Points | undefined>>
+  glow: GlowLook
 }
 
 export interface ParametricCurve {
@@ -43,7 +46,8 @@ export const NEUTRAL: Look = {
   vibrance: 0,
   saturation: 0,
   parametric: { shadows: 0, darks: 0, lights: 0, highlights: 0, splits: [0.25, 0.5, 0.75] },
-  curves: { all: undefined, red: undefined, green: undefined, blue: undefined }
+  curves: { all: undefined, red: undefined, green: undefined, blue: undefined },
+  glow: NO_GLOW
 }
 
 /**
@@ -59,6 +63,8 @@ export interface Develop {
   exposure: number
   highlights: number
   shadows: number
+  /** Missing if there is none. */
+  glow?: Glow
   tone: ToneTables
   vibrance: number
   saturation: number
@@ -73,16 +79,8 @@ export type ToneTables = Readonly<Record<'all' | 'red' | 'green' | 'blue', ToneT
 export const TONE_STEPS = 4096
 /** Between light and brightness for the eye. */
 export const TONE_POWER = 2.2
-/** Light above 1 is white, but Highlights, Whites and Exposure can bring its details back. */
-export const MAX_LIGHT = 4
 
 const toEye = (light: number): number => light ** (1 / TONE_POWER)
-const clamp = (value: number, min = 0, max = 1): number => Math.min(max, Math.max(min, value))
-
-export function smoothstep(from: number, to: number, value: number): number {
-  const t = clamp((value - from) / (to - from))
-  return t * t * (3 - 2 * t)
-}
 
 /** `curve` goes from light to brightness for the eye. */
 function toneTable(curve: Curve): ToneTable {
@@ -129,7 +127,7 @@ function toneCurve(look: Look): Curve {
   const points = look.curves.all && pointCurve(look.curves.all)
   const whites = look.whites * (look.whites > 0 ? WHITES.brighter : WHITES.darker)
   return (light) => {
-    const area = Math.log2(Math.max(1e-6, light))
+    const area = toStops(light)
     const stops = whites * smoothstep(WHITES.from, WHITES.to, area)
     let value = toEye(baseCurve(light * 2 ** stops))
     value = applyBlacks(value, look.blacks)
@@ -180,6 +178,7 @@ export function prepareDevelop(look: Look, profile: CameraProfile): Develop {
     exposure: look.exposure,
     highlights: look.highlights,
     shadows: look.shadows,
+    glow: prepareGlow(look.glow),
     tone: {
       all: toneTable(toneCurve(look)),
       red: channelTable(curves.red),
@@ -195,9 +194,6 @@ export function prepareDevelop(look: Look, profile: CameraProfile): Develop {
 /** The brightness of white balanced camera colors. It stays the same when settings change. */
 export const lumaOf = (profile: CameraProfile): Vector =>
   apply(transpose(profile.toProPhoto(profile.asShot)), LUMA)
-
-/** How much each color of linear ProPhoto RGB adds to the brightness. */
-export const LUMA: Vector = PRO_PHOTO.toXyz[1]
 
 /** Applies a curve to the strongest and weakest color. The third keeps its place between them. */
 function applyTone(color: Vector, table: ToneTable): Vector {
@@ -219,6 +215,16 @@ function applySaturation(color: Vector, { vibrance, saturation }: Develop): Vect
   return mapVector(color, (value) => Math.max(0, gray + (value - gray) * factor))
 }
 
+/** The light of a pixel in linear ProPhoto RGB, after the steps that work like a camera. */
+export function lightOf(
+  camera: Vector,
+  { toProPhoto, toLuma, exposure, highlights, shadows }: Develop,
+  area = toStops(dot(camera, toLuma))
+): Vector {
+  const gain = 2 ** (exposure + localStops(area + exposure, highlights, shadows))
+  return mapVector(apply(toProPhoto, camera), (value) => Math.max(0, value * gain))
+}
+
 const TO_SCREEN = convert(PRO_PHOTO, SRGB)
 
 /** The color on an sRGB screen, with values from 0 to 1. */
@@ -226,21 +232,15 @@ export function developPixel(
   camera: Vector,
   develop: Develop,
   /** The brightness around the pixel, in stops and without edits. By default its own. */
-  area = Math.log2(Math.max(1e-6, dot(camera, develop.toLuma)))
+  area?: number,
+  /** The blurred light of the places around that glow. By default its own. */
+  around?: Vector
 ): Vector {
-  const { toProPhoto, exposure, highlights, shadows, tone } = develop
-  const gain = 2 ** (exposure + localStops(area + exposure, highlights, shadows))
-  const light = mapVector(apply(toProPhoto, camera), (value) => Math.max(0, value * gain))
+  const { glow, tone } = develop
+  const own = lightOf(camera, develop, area)
+  const light = glow ? applyGlow(own, around ?? glowSource(own, glow), glow) : own
   const [r, g, b] = applyTone(light, tone.all)
   const curved: Vector = [lookUp(tone.red, r), lookUp(tone.green, g), lookUp(tone.blue, b)]
   const screen = apply(TO_SCREEN, applySaturation(curved, develop))
   return mapVector(screen, (value) => encodeSrgb(clamp(value)))
 }
-
-const dot = (a: Vector, b: Vector): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-const mapVector = ([x, y, z]: Vector, map: (value: number) => number): Vector => [
-  map(x),
-  map(y),
-  map(z)
-]

@@ -28,6 +28,7 @@ export function SettingsPanel({
       {panel.groups.map((group, index) => (
         <section key={group.title ?? index} className="group" aria-label={group.title}>
           {group.title && <h3>{group.title}</h3>}
+          {group.note && <p className="group-note">{group.note}</p>}
           <dl>
             {group.rows.map((row) => (
               <SettingRow

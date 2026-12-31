@@ -1,4 +1,4 @@
-import { cameraProfile, type CameraProfile } from '../../src/shared/color/camera'
+import { cameraProfile } from '../../src/shared/color/camera'
 import { developPixel, prepareDevelop } from '../../src/shared/color/develop'
 import { lookOf } from '../../src/shared/color/look'
 import type { Vector } from '../../src/shared/color/matrix'
@@ -23,11 +23,12 @@ export const chart = {
 
 const profile = cameraProfile(TEST_CAMERA)
 if (!profile) throw new Error('No profile')
+export const PROFILE = profile
 export const AS_SHOT = profile.asShot
 
 /** What the calculation says, from 0 to 255. The graphics card should show the same. */
 export function expected(color: Vector, settings: readonly Setting[] = []): number[] {
-  const develop = prepareDevelop(lookOf(settings, AS_SHOT), profile as CameraProfile)
+  const develop = prepareDevelop(lookOf(settings, AS_SHOT), PROFILE)
   return developPixel(color, develop).map((value) => value * 255)
 }
 

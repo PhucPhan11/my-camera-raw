@@ -1,6 +1,6 @@
 # Guide for AI coding tools
 
-My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It decodes RAW photos, and the basic settings and the tone curve change the picture. Other settings are only shown and saved. It exports the result as JPEG or TIFF, with a logo or a text on it if the user wants.
+My Camera Raw is a desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React. Today it opens a photo (ARW or JPEG), a folder of photos or an `.xmp` sidecar, and shows the preview stored in the photo beside its Camera Raw settings, which can be changed and saved. It decodes RAW photos, and the basic settings, the tone curve and a glow change the picture. Other settings are only shown and saved. It exports the result as JPEG or TIFF, with a logo or a text on it if the user wants.
 
 This file is the single source of instructions for AI tools. `CLAUDE.md` only imports it.
 
@@ -28,7 +28,7 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 
 Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
 
-A RAW photo is then decoded: `render/useRendering.ts` in the page gets the file with `getRaw`, `render/decode.worker.ts` unpacks the sensor data with LibRaw, and `render/renderer.ts` turns it into a picture on the graphics card with the programs in `render/shaders.ts`. `src/shared/color/look.ts` reads the settings for it. `ScopePanel.tsx` shows the histogram and the vectorscope, with the counting in `src/shared/color/scope.ts`. Until then, or if it fails, the preview of the camera is shown. See `docs/decisions/rendering.md`.
+A RAW photo is then decoded: `render/useRendering.ts` in the page gets the file with `getRaw`, `render/decode.worker.ts` unpacks the sensor data with LibRaw, and `render/renderer.ts` turns it into a picture on the graphics card with the programs in `render/shaders.ts`. `src/shared/color/look.ts` reads the settings for it. The glow is in `src/shared/color/glow.ts`, see `docs/decisions/glow.md`. `ScopePanel.tsx` shows the histogram and the vectorscope, with the counting in `src/shared/color/scope.ts`. Until then, or if it fails, the preview of the camera is shown. See `docs/decisions/rendering.md`.
 
 `src/shared/photo/info.ts` reads the values of the "Photo Info" panel. RAW photos keep their settings in a sidecar with the same name. JPEG photos keep them inside the file.
 
@@ -76,7 +76,7 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - The page never sends a file path to the main process. The main process gets paths from its own dialog and gives the page random IDs, so the page cannot read arbitrary files.
 - The Content Security Policy in `src/renderer/index.html` stays strict. `electron.vite.config.ts` relaxes it for the dev server only.
 - The app never uses the network. `src/main/index.ts` blocks it, because the policy of the page does not cover workers.
-- The colors are calculated twice: in `src/shared/color/develop.ts`, which tests can check, and in `src/renderer/src/render/shaders.ts` for the graphics card. Change both together. `tests/e2e/render.test.ts` compares them.
+- The colors are calculated twice: in `src/shared/color/develop.ts` and `glow.ts`, which tests can check, and in `src/renderer/src/render/shaders.ts` for the graphics card. Change both together. `tests/e2e/render.test.ts` compares them.
 - Photo files are untrusted. Check every offset and size, and report damaged files with `InvalidPhotoError`. See `docs/decisions/photo-reading.md`.
 - Never show, log or pass on the coordinates of a photo. The app only says that a photo has a location. The one exception is an export for which the user chose to include it. The main process then copies it, and the page never sees it.
 - Never write to a photo file. Settings go to `.xmp` files, only through `saveXmpFile` in `src/main/xmp-file.ts`. Exports go to the folder that the user chose, only through `ExportFolder` in `src/main/export.ts`, which never replaces an open photo.
@@ -84,7 +84,7 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - Draw on an exported picture only through `Marker` and `blendMarks`. The canvas of a JPEG export holds the numbers of another color space, and a TIFF export has no canvas.
 - Two photos of one export can get the same name. A file that the export wrote itself is never replaced, and never a reason to skip a photo.
 - Decode JPEG data only with `decodeStored` in `src/renderer/src/render/upright.ts`, because browsers turn it otherwise.
-- Never make up names in Adobe's namespaces.
+- Never make up names in Adobe's namespaces. Settings of this app itself go into `NS.mcr`, and their names inside the app start with `mcr:`. See `src/shared/xmp/names.ts`. That address must never change.
 - Tests that save must work on copies in a temporary folder, never on `example/`. Tests that change labels start the app with their own `--user-data-dir`.
 - XMP properties are matched by namespace URI, never by the `crs:` prefix.
 - XMP values keep their original text in `raw`, so `+0.63` is shown as written.

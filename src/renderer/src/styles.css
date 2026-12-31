@@ -165,6 +165,12 @@ button:disabled {
   color: var(--muted);
 }
 
+.group-note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .group dl {
   margin: 0;
 }

@@ -13,12 +13,13 @@ LibRaw, compiled to WebAssembly, only unpacks the sensor data. Everything after 
 1. **White balance** and the camera matrix, together in one matrix, to linear ProPhoto RGB. This color space is large enough for everything a camera records.
 2. **Exposure:** one stop doubles the light.
 3. **Highlights and Shadows**, by the brightness of the area around a pixel. So a dark detail in a bright area keeps its contrast. The areas follow edges, which avoids halos.
-4. **Whites**, then the look before any edits (`baseCurve`), **Blacks**, **Contrast**, the **parametric curve** and the **point curve**. They only depend on the brightness, so they are one table.
-5. The **curves for red, green and blue**
-6. **Vibrance and Saturation**
-7. Conversion to sRGB
+4. **Glow**, which adds light from bright places around. See `docs/decisions/glow.md`.
+5. **Whites**, then the look before any edits (`baseCurve`), **Blacks**, **Contrast**, the **parametric curve** and the **point curve**. They only depend on the brightness, so they are one table.
+6. The **curves for red, green and blue**
+7. **Vibrance and Saturation**
+8. Conversion to sRGB
 
-Light up to four times brighter than white is kept until step 4, so Exposure, Highlights and Whites can bring back details.
+Light up to four times brighter than white is kept until step 5, so Exposure, Highlights and Whites can bring back details.
 
 ## Why
 
