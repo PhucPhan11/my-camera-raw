@@ -21,6 +21,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "check:harness": "node scripts/check-harness.mjs",
+    "icon": "electron scripts/icon.mjs",
+    "shortcut": "electron scripts/shortcut.mjs",
     "graph": "node scripts/graph.mjs update",
     "graph:setup": "node scripts/graph.mjs setup",
     "graph:status": "node scripts/graph.mjs status"

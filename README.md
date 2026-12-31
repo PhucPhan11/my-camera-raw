@@ -1,3 +1,5 @@
+<img src="resources/icon.svg" width="128" alt="">
+
 # my-camera-raw
 
 A desktop photo editor inspired by Adobe Camera Raw, built with Electron, TypeScript and React.
@@ -26,19 +28,32 @@ npm run dev
 
 ## Scripts
 
-| Command                 | What it does                                                     |
-| ----------------------- | ---------------------------------------------------------------- |
-| `npm run dev`           | Start the app with hot reload                                    |
-| `npm run dev:debug`     | The same, and let a debugger connect, see below                  |
-| `npm run build`         | Build into `out/`                                                |
-| `npm start`             | Run the built app                                                |
-| `npm run lint`          | Check the code with ESLint                                       |
-| `npm run format`        | Format files with Prettier (`format:check` only reports)         |
-| `npm run typecheck`     | Check types                                                      |
-| `npm test`              | Run the unit tests                                               |
-| `npm run test:e2e`      | Run end-to-end tests on the built app; run `npm run build` first |
-| `npm run check:harness` | Check that the docs still match the code                         |
-| `npm run graph:setup`   | Set up the optional knowledge graph, see below                   |
+| Command                 | What it does                                                      |
+| ----------------------- | ----------------------------------------------------------------- |
+| `npm run dev`           | Start the app with hot reload                                     |
+| `npm run dev:debug`     | The same, and let a debugger connect, see below                   |
+| `npm run build`         | Build into `out/`                                                 |
+| `npm start`             | Run the built app                                                 |
+| `npm run lint`          | Check the code with ESLint                                        |
+| `npm run format`        | Format files with Prettier (`format:check` only reports)          |
+| `npm run typecheck`     | Check types                                                       |
+| `npm test`              | Run the unit tests                                                |
+| `npm run test:e2e`      | Run end-to-end tests on the built app; run `npm run build` first  |
+| `npm run check:harness` | Check that the docs still match the code                          |
+| `npm run shortcut`      | Put a shortcut to the built app on the Windows desktop, see below |
+| `npm run icon`          | Make the icon files again after changing a drawing                |
+| `npm run graph:setup`   | Set up the optional knowledge graph, see below                    |
+
+## Desktop shortcut
+
+There is no installer yet. On Windows, this puts a shortcut on the desktop that starts the app without a terminal:
+
+```sh
+npm run build
+npm run shortcut
+```
+
+The shortcut starts the last build in this folder. After changing the code, run `npm run build` again. After moving the folder, delete the shortcut and make a new one.
 
 ## IntelliJ IDEA
 
@@ -61,7 +76,8 @@ While `npm run dev:debug` runs, other programs on your computer can connect to t
 | `src/shared`     | Code used by both sides, with no Electron or Node dependencies |
 | `tests/e2e`      | Playwright tests that drive the real app                       |
 | `example`        | A sample photo and its `.xmp` sidecar                          |
-| `scripts`        | Checks for the docs, and commands for the knowledge graph      |
+| `resources`      | The icon of the app                                            |
+| `scripts`        | Checks for the docs, and the other commands above              |
 | `docs/decisions` | Why things are built the way they are                          |
 | `docs/failures`  | Problems that happened before, and how to notice them          |
 

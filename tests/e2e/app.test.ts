@@ -32,6 +32,14 @@ test('opens a window without errors', async () => {
   expect(errors).toEqual([])
 })
 
+test('shows the icon of the app on the start screen', async () => {
+  const page = await firstWindow()
+  const width = () =>
+    page.locator('img.app-icon').evaluate((image: HTMLImageElement) => image.naturalWidth)
+  // Zero while it is loading, and if it cannot be loaded.
+  await expect.poll(width).toBeGreaterThan(0)
+})
+
 test('keeps Node out of the page', async () => {
   const page = await firstWindow()
   const reachable = await page.evaluate(() => ({

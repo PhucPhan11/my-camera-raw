@@ -59,6 +59,12 @@ body {
   margin: 4px 0;
 }
 
+.app-icon {
+  width: 128px;
+  height: 128px;
+  margin: 0 auto 16px;
+}
+
 .file-name {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+// A small picture would become a data: address, which the Content Security Policy blocks.
+import appIcon from '../../../resources/icon.svg?no-inline'
 import type {
   AppInfo,
   OpenedFile,
@@ -561,6 +563,7 @@ export function App() {
         </div>
       ) : (
         <section className="empty">
+          <img className="app-icon" src={appIcon} alt="" />
           <p>No file open</p>
           <p>
             Open a photo, a folder of photos, or an .xmp sidecar to see its Camera Raw settings.

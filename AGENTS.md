@@ -22,6 +22,7 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 | `tests/e2e`      | Playwright tests that drive the built app. Unit tests sit next to the code they cover                                         |
 | `tests/support`  | Builds small photo files and a color chart for tests                                                                          |
 | `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                                                               |
+| `resources`      | The icon of the app. `icon.ico` and `icon.png` are made from the drawings                                                     |
 | `scripts`        | The checks and graph commands described below                                                                                 |
 | `.run`           | Run configurations for IntelliJ IDEA. They start the scripts of `package.json`                                                |
 
@@ -89,6 +90,8 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 - A missing setting is shown as "Not set", never as `0`.
 - TypeScript stays at 6.0.x until typescript-eslint supports version 7.
 - This repository is public. Do not commit paths from your computer, or RAW photos that contain GPS data.
+- To change the icon, edit `resources/icon.svg` and `resources/icon-small.svg`, which is used up to 32 pixels. Then run `npm run icon`, which makes the other files.
+- Import pictures into the page with `?no-inline`. Vite turns small ones into `data:` addresses otherwise, which the Content Security Policy blocks.
 - Do not edit `out/` or `graphify-out/`. Both are generated.
 
 ## How to

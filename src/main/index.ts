@@ -9,6 +9,8 @@ import {
   type IpcMainInvokeEvent,
   type OpenDialogOptions
 } from 'electron'
+import iconIco from '../../resources/icon.ico?asset'
+import iconPng from '../../resources/icon.png?asset'
 import {
   IPC,
   type AddLogoResult,
@@ -36,6 +38,9 @@ const photos = new Photos()
 // thumbnails, instead of 0.2 GB. See docs/decisions/folders.md before changing this.
 app.commandLine.appendSwitch('disable-gpu-rasterization')
 
+// Windows groups windows and shortcuts by this ID. `scripts/shortcut.mjs` uses the same one.
+app.setAppUserModelId('PhucPhan11.MyCameraRaw')
+
 const devServerUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
 
 /**
@@ -56,6 +61,7 @@ function createWindow(): void {
     minWidth: 720,
     minHeight: 480,
     show: false,
+    icon: process.platform === 'win32' ? iconIco : iconPng,
     backgroundColor: '#1e1e1e',
     autoHideMenuBar: true,
     webPreferences: {
