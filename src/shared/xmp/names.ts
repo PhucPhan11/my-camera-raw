@@ -26,5 +26,7 @@ export const GLOW = {
   amount: 'mcr:GlowAmount',
   range: 'mcr:GlowRange',
   spread: 'mcr:GlowSpread',
-  warmth: 'mcr:GlowWarmth'
+  warmth: 'mcr:GlowWarmth',
+  direction: 'mcr:GlowDirection',
+  softness: 'mcr:GlowSoftness'
 } as const

@@ -283,6 +283,39 @@ void main() {
   result = vec4((sum + ends * fract(radius)) / (2.0 * radius + 1.0), 1.0);
 }`
 
+/** Draws light out in a direction, or in two opposite ones. No light comes from outside. */
+export const GLOW_TRAIL = `${HEAD}
+uniform sampler2D source;
+/** One pixel along the trail. */
+uniform vec2 way;
+/** In pixels. */
+uniform float trailLength;
+uniform float goesBothWays;
+out vec4 result;
+
+vec3 at(vec2 p) {
+  vec2 size = vec2(textureSize(source, 0));
+  bool isInside = all(greaterThanEqual(p, vec2(0.0))) && all(lessThan(p, size));
+  return isInside ? textureLod(source, p / size, 0.0).rgb : vec3(0.0);
+}
+
+void main() {
+  vec2 p = gl_FragCoord.xy;
+  vec3 sum = at(p);
+  float total = 1.0;
+  for (int i = 1; float(i) < trailLength; i++) {
+    float left = 1.0 - float(i) / trailLength;
+    float weight = left * left;
+    sum += at(p - float(i) * way) * weight;
+    total += weight;
+    if (goesBothWays > 0.0) {
+      sum += at(p + float(i) * way) * weight;
+      total += weight;
+    }
+  }
+  result = vec4(sum / total, 1.0);
+}`
+
 /** The same steps as `developPixel` in `src/shared/color/develop.ts`. Change both together. */
 export const DEVELOP = `${HEAD}
 uniform sampler2D view;

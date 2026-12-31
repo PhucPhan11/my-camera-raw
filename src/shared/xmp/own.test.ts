@@ -73,6 +73,19 @@ describe('the settings of this app itself', () => {
 })
 
 describe('changing the glow', () => {
+  it('lists Direction and Softness only for the styles that use them', () => {
+    const labels = (style: string) =>
+      buildPanels(applyEdits([], { [GLOW.style]: style, [GLOW.direction]: '45' }), true)
+        .flatMap(({ groups }) => groups.flatMap(({ rows }) => rows))
+        .map(({ name }) => name)
+    for (const style of ['Motion', 'Streak']) {
+      expect(labels(style)).toEqual(expect.arrayContaining([GLOW.direction, GLOW.softness]))
+    }
+    // Not under "Other" either.
+    expect(labels('Bloom')).not.toContain(GLOW.direction)
+    expect(labels('Bloom')).not.toContain(GLOW.softness)
+  })
+
   it('completes a style with an amount, and an amount with a style', () => {
     const [style, amount] = [{ [GLOW.style]: 'Halation' }, { [GLOW.amount]: '20' }]
     expect(completeEdits([], style)).toEqual({ ...style, [GLOW.amount]: '50' })

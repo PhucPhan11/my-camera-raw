@@ -2,10 +2,13 @@ import { dot, LUMA, mapVector, MAX_LIGHT, smoothstep, toStops } from './light'
 import { apply, type Vector } from './matrix'
 import { convert, PRO_PHOTO, SRGB } from './spaces'
 
-export const GLOW_STYLES = ['Diffusion', 'Bloom', 'Halation'] as const
+export const GLOW_STYLES = ['Diffusion', 'Bloom', 'Halation', 'Motion', 'Streak'] as const
 export type GlowStyle = (typeof GLOW_STYLES)[number]
 
-/** The settings of the glow. `warmth` goes from -1 to 1, and the others from 0 to 1. */
+/** These draw the light out in a direction. Only they use `direction` and `softness`. */
+export const TRAIL_STYLES: readonly GlowStyle[] = ['Motion', 'Streak']
+
+/** The settings of the glow. `warmth` goes from -1 to 1, and those without a unit from 0 to 1. */
 export interface GlowLook {
   style: GlowStyle
   amount: number
@@ -14,9 +17,21 @@ export interface GlowLook {
   /** How far the light goes. */
   spread: number
   warmth: number
+  /** In degrees, against the clock. 0 is to the right of the upright photo, and 90 is up. */
+  direction: number
+  /** How wide and soft a trail is. */
+  softness: number
 }
 
-export const NO_GLOW: GlowLook = { style: 'Diffusion', amount: 0, range: 0.5, spread: 0.5, warmth: 0 } // prettier-ignore
+export const NO_GLOW: GlowLook = {
+  style: 'Diffusion',
+  amount: 0,
+  range: 0.5,
+  spread: 0.5,
+  warmth: 0,
+  direction: 0,
+  softness: 0.5
+}
 
 /**
  * How light spreads to the places around it. The graphics card does the same calculation in
@@ -32,12 +47,32 @@ export interface Glow {
   loss: number
   /** Whether the light is only added where it is stronger than that of the place itself. */
   isHalo: boolean
-  /** How far the light goes, as a part of the longer side of the photo. */
+  /** How far the light goes to all sides, as a part of the longer side of the photo. */
   reach: number
+  /** Missing if the light goes to all sides only. */
+  trail?: Trail
+}
+
+/** Light that is drawn out in a direction. */
+export interface Trail {
+  /** The direction in the upright photo, with a length of 1. `y` goes down. */
+  x: number
+  y: number
+  /** As a part of the longer side of the photo. */
+  length: number
+  /** Whether it goes in the opposite direction too. */
+  goesBothWays: boolean
 }
 
 /** The strongest effect of each style. */
-const STRENGTH: Record<GlowStyle, number> = { Diffusion: 0.5, Bloom: 0.9, Halation: 0.8 }
+const STRENGTH: Record<GlowStyle, number> = {
+  Diffusion: 0.5,
+  Bloom: 0.9,
+  Halation: 0.8,
+  // The light of a lamp becomes weak when it is spread over a long trail.
+  Motion: 1.2,
+  Streak: 1.8
+}
 
 /** Colors of the light in linear sRGB, for the ends and the middle of Warmth. */
 const TINTS = {
@@ -49,7 +84,8 @@ const TO_PRO_PHOTO = convert(SRGB, PRO_PHOTO)
 
 /** Returns `undefined` if there is no glow. */
 export function prepareGlow(look: GlowLook): Glow | undefined {
-  const { style, amount, spread, warmth } = look
+  const { style, amount, spread, warmth, softness } = look
+  const isTrail = TRAIL_STYLES.includes(style)
   if (amount <= 0) return undefined
   // A haze lies over the whole picture, so more tones are a part of it.
   const range = style === 'Diffusion' ? 0.5 + look.range / 2 : look.range
@@ -62,9 +98,23 @@ export function prepareGlow(look: GlowLook): Glow | undefined {
     loss: style === 'Diffusion' ? strength : 0,
     isHalo: style === 'Halation',
     // Each step of the slider makes it larger by the same factor.
-    reach: 0.004 * 16 ** spread
+    reach: isTrail ? 0.001 * 12 ** softness : 0.004 * 16 ** spread,
+    trail: isTrail ? trailOf(look) : undefined
   }
 }
+
+function trailOf({ style, direction, spread }: GlowLook): Trail {
+  const angle = (direction * Math.PI) / 180
+  return {
+    x: Math.cos(angle),
+    y: -Math.sin(angle),
+    length: 0.02 * 16 ** spread,
+    goesBothWays: style === 'Streak'
+  }
+}
+
+/** How much light is left after a part of the trail, from 0 to 1. It ends softly. */
+export const trailWeight = (part: number): number => Math.max(0, 1 - part) ** 2
 
 function tintOf(style: GlowStyle, warmth: number): Vector {
   const { cool, middle, warm } = TINTS[style === 'Halation' ? 'halo' : 'light']

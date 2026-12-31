@@ -99,7 +99,7 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 
 ## How to
 
-**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". If it changes the picture, add it to `PREVIEWED` there too, otherwise it is marked. Give it a `range` to make it a slider, or mark it `optional` to hide it when missing. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
+**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". If it changes the picture, add it to `PREVIEWED` there too, otherwise it is marked. Give it a `range` to make it a slider, mark it `optional` to hide it when missing, or give it `onlyWith` to hide it when another setting makes it useless. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
 
 **Let a setting change the picture:** read it in `lookOf`, use it in `prepareDevelop` or `developPixel`, do the same in `DEVELOP` in `shaders.ts`, add it to `PREVIEWED`, remove it from `src/shared/xmp/effects.ts`, and add it to `SETTINGS` in `tests/e2e/render.test.ts`, which compares both calculations. See `docs/decisions/rendering.md`.
 

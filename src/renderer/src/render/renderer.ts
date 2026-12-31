@@ -15,6 +15,7 @@ import {
   DEVELOP,
   GLOW_BLUR,
   GLOW_SOURCE,
+  GLOW_TRAIL,
   GREEN,
   GUIDE,
   VERTEX,
@@ -52,6 +53,7 @@ const FRAGMENTS = {
   guide: GUIDE,
   glowSource: GLOW_SOURCE,
   glowBlur: GLOW_BLUR,
+  glowTrail: GLOW_TRAIL,
   develop: DEVELOP
 }
 
@@ -88,8 +90,8 @@ export class Renderer {
   }>
   /** Parts of the photo in the size that is needed. */
   private readonly views = new Map<Use, { texture: WebGLTexture; key: string }>()
-  /** The settings that the glow was calculated for. */
-  private glowKey?: string
+  /** The last glow, and the settings that it was calculated for. */
+  private lastGlow?: { key: string; texture: WebGLTexture }
 
   /** @throws {Error} if the graphics card cannot do what is needed. */
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -113,6 +115,7 @@ export class Renderer {
       guide: program('guide'),
       glowSource: program('glowSource'),
       glowBlur: program('glowBlur'),
+      glowTrail: program('glowTrail'),
       develop: program('develop')
     }
     this.toneTexture = this.createTexture(gl.R32F, { width: TONE_STEPS, height: CURVES.length })
@@ -182,7 +185,7 @@ export class Renderer {
     }
     for (const { texture } of this.views.values()) this.gl.deleteTexture(texture)
     this.photo = undefined
-    this.glowKey = undefined
+    this.lastGlow = undefined
     this.views.clear()
   }
 
@@ -332,17 +335,18 @@ export class Renderer {
   private prepareGlow(develop: Develop): WebGLTexture | undefined {
     const { glow, toProPhoto, exposure, highlights, shadows } = develop
     if (!glow || !this.photo) return undefined
-    const { crop, small, glow: textures } = this.photo
+    const { crop, orientation, small, glow: textures } = this.photo
     const [result, spare] = textures
-    const { from, to, reach } = glow
-    const key = JSON.stringify([from, to, reach, toProPhoto, exposure, highlights, shadows])
-    if (key === this.glowKey) return result
+    const { from, to, reach, trail } = glow
+    const key = JSON.stringify([from, to, reach, trail, toProPhoto, exposure, highlights, shadows])
+    if (key === this.lastGlow?.key) return this.lastGlow.texture
     const size = smallSize(crop, GLOW_SIZE)
     this.run('glowSource', result, size, (set) => {
       set.texture('photo', small)
       this.setLight(set, develop)
     })
-    const radius = glowRadius(glow, Math.max(size.width, size.height))
+    const longerSide = Math.max(size.width, size.height)
+    const radius = glowRadius(glow, longerSide)
     const blur = (source: WebGLTexture, target: WebGLTexture, direction: [number, number]) =>
       this.run('glowBlur', target, size, (set) => {
         set.texture('source', source)
@@ -353,8 +357,19 @@ export class Renderer {
       blur(result, spare, [1, 0])
       blur(spare, result, [0, 1])
     }
-    this.glowKey = key
-    return result
+    if (trail) {
+      // The copy is as the photo is stored, which can be turned.
+      const [start, end] = [{ x: 0, y: 0 }, trail].map((at) => toStored(orientation, crop, at))
+      const way = start && end ? [end.x - start.x, end.y - start.y] : [0, 0]
+      this.run('glowTrail', spare, size, (set) => {
+        set.texture('source', result)
+        set.numbers('way', way)
+        set.numbers('trailLength', [trail.length * longerSide])
+        set.numbers('goesBothWays', [Number(trail.goesBothWays)])
+      })
+    }
+    this.lastGlow = { key, texture: trail ? spare : result }
+    return this.lastGlow.texture
   }
 
   /** The visible part of the photo in its final size. It stays the same while settings change. */

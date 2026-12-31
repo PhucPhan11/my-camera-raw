@@ -1,6 +1,12 @@
 import type { Develop } from '../../src/shared/color/develop'
 import { developPixel, lightOf, prepareDevelop } from '../../src/shared/color/develop'
-import { GLOW_PASSES, glowRadius, glowSource } from '../../src/shared/color/glow'
+import {
+  GLOW_PASSES,
+  glowRadius,
+  glowSource,
+  trailWeight,
+  type Trail
+} from '../../src/shared/color/glow'
 import type { Vector } from '../../src/shared/color/matrix'
 import { lookOf } from '../../src/shared/color/look'
 import type { Setting } from '../../src/shared/xmp/values'
@@ -18,12 +24,12 @@ export function expectedScene(scene: Scene, settings: readonly Setting[]) {
   const develop = prepareDevelop(lookOf(settings, AS_SHOT), PROFILE)
   const around = glowAround(scene, develop)
   return (x: number, y: number): number[] =>
-    developPixel(scene.light(x, y), develop, undefined, around?.[y * scene.width + x]).map(
-      (value) => value * 255
-    )
+    developPixel(scene.light(x, y), develop, undefined, around?.(x, y)).map((value) => value * 255)
 }
 
-function glowAround({ width, height, light }: Scene, develop: Develop): Vector[] | undefined {
+type LightAt = (x: number, y: number) => Vector | undefined
+
+function glowAround({ width, height, light }: Scene, develop: Develop): LightAt | undefined {
   const { glow } = develop
   if (!glow) return undefined
   let image = Array.from({ length: width * height }, (_, i) =>
@@ -34,7 +40,50 @@ function glowAround({ width, height, light }: Scene, develop: Develop): Vector[]
     image = blur(image, width, height, radius, 1, 0)
     image = blur(image, width, height, radius, 0, 1)
   }
-  return image
+  if (glow.trail) return drawOut(image, width, height, glow.trail)
+  return (x, y) => image[y * width + x]
+}
+
+/** Draws the light out in a direction. Only for the places that are asked for, as it is slow. */
+function drawOut(
+  image: readonly Vector[],
+  width: number,
+  height: number,
+  { x: across, y: down, length, goesBothWays }: Trail
+): LightAt {
+  const pixels = length * Math.max(width, height)
+  const pixel = (x: number, y: number, color: 0 | 1 | 2) => {
+    const [column, row] = [
+      Math.min(width - 1, Math.max(0, x)),
+      Math.min(height - 1, Math.max(0, y))
+    ]
+    return image[row * width + column]?.[color] ?? 0
+  }
+  /** The light between pixels, with the middle of the first pixel at 0.5. */
+  const at = (x: number, y: number, color: 0 | 1 | 2) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return 0
+    const [left, top] = [Math.floor(x - 0.5), Math.floor(y - 0.5)]
+    const [right, bottom] = [x - 0.5 - left, y - 0.5 - top]
+    return (
+      (pixel(left, top, color) * (1 - right) + pixel(left + 1, top, color) * right) * (1 - bottom) +
+      (pixel(left, top + 1, color) * (1 - right) + pixel(left + 1, top + 1, color) * right) * bottom
+    )
+  }
+  return (column, row) => {
+    const [x, y] = [column + 0.5, row + 0.5]
+    const light = (color: 0 | 1 | 2) => {
+      let [sum, total] = [at(x, y, color), 1]
+      for (let i = 1; i < pixels; i++) {
+        const weight = trailWeight(i / pixels)
+        for (const side of goesBothWays ? [-1, 1] : [-1]) {
+          sum += at(x + side * i * across, y + side * i * down, color) * weight
+          total += weight
+        }
+      }
+      return sum / total
+    }
+    return [light(0), light(1), light(2)]
+  }
 }
 
 /** The average along one direction. The last pixel on each side counts partly. */

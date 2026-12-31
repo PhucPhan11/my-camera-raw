@@ -128,44 +128,57 @@ const STYLES: Values[] = [
   {},
   { style: 'Diffusion', amount: '80' },
   { style: 'Bloom', amount: '80', spread: '70', warmth: '-60' },
-  { style: 'Halation', amount: '100', range: '20', spread: '50', warmth: '40' }
+  { style: 'Halation', amount: '100', range: '20', spread: '50', warmth: '40' },
+  { style: 'Motion', amount: '100', direction: '20', softness: '30' },
+  { style: 'Streak', amount: '100', spread: '70', direction: '-90', softness: '80' }
 ]
 
-test('shows each style like the calculation, also in an export', async () => {
-  const shown: number[][][] = []
-  for (const [index, values] of STYLES.entries()) {
-    const name = `style-${index}`
-    await openRoom(name, SMALL, values)
+for (const values of STYLES) {
+  const style = values.style ?? 'no glow'
+  test(`shows ${style} like the calculation, also in an export`, async () => {
+    await openRoom('photo', SMALL, values)
     const at = expectedScene(SMALL, toSettings(values))
     const colors = PLACES.map(([x = 0, y = 0]) =>
       at(Math.floor(x * SMALL.width), Math.floor(y * SMALL.height))
     )
-    const text = JSON.stringify(values)
-    const onScreen = await shownAt(PLACES)
-    expect(await screenDifference(at, SMALL.width, SMALL.height), text).toBeLessThan(1.5)
-    expect(difference(exportedAt(await exportTiff(name), PLACES), colors), text).toBeLessThan(1.5)
-    // Each one looks different from all others.
-    for (const other of shown) expect(difference(onScreen, other), text).toBeGreaterThan(15)
-    shown.push(onScreen)
+    expect(await screenDifference(at, SMALL.width, SMALL.height)).toBeLessThan(1.5)
+    expect(difference(exportedAt(await exportTiff('photo'), PLACES), colors)).toBeLessThan(1.5)
+  })
+}
+
+test('makes every style look different', async () => {
+  const shown: { style: string; colors: number[][] }[] = []
+  for (const [index, values] of STYLES.entries()) {
+    await openRoom(`style-${index}`, SMALL, values)
+    const style = values.style ?? 'no glow'
+    const colors = await shownAt(PLACES)
+    for (const other of shown) {
+      expect(difference(colors, other.colors), `${style}, ${other.style}`).toBeGreaterThan(15)
+    }
+    shown.push({ style, colors })
   }
 })
 
 test('is the same for turned photos', async () => {
-  const values: Values = { style: 'Halation', amount: '100', spread: '60' }
-  const at = expectedScene(SMALL, toSettings(values))
-  for (const orientation of [3, 6, 7] as Orientation[]) {
+  // The direction belongs to the upright photo, and the lamp is not in the middle.
+  const values: Values = { style: 'Motion', amount: '100', direction: '-30', softness: '60' }
+  for (const orientation of [1, 3, 6, 7] as Orientation[]) {
     const name = `turned-${orientation}`
     await openRoom(name, SMALL, values, { 0x112: short(orientation) })
     const [width, height] =
       orientation >= 5 ? [SMALL.height, SMALL.width] : [SMALL.width, SMALL.height]
-    const upright = (x: number, y: number) => {
-      const place = toStored(orientation, SMALL, { x: x + 0.5, y: y + 0.5 })
-      return at(Math.floor(place.x), Math.floor(place.y))
+    // What the photo shows when it is upright. Only the app has to know how it is stored.
+    const upright: Scene = {
+      width,
+      height,
+      light: (x, y) => {
+        const place = toStored(orientation, SMALL, { x: x + 0.5, y: y + 0.5 })
+        return SMALL.light(Math.floor(place.x), Math.floor(place.y))
+      }
     }
-    const colors = PLACES.map(([x = 0, y = 0]) =>
-      upright(Math.floor(x * width), Math.floor(y * height))
-    )
-    expect(await screenDifference(upright, width, height), name).toBeLessThan(1.5)
+    const at = expectedScene(upright, toSettings(values))
+    const colors = PLACES.map(([x = 0, y = 0]) => at(Math.floor(x * width), Math.floor(y * height)))
+    expect(await screenDifference(at, width, height), name).toBeLessThan(1.5)
     expect(difference(exportedAt(await exportTiff(name), PLACES), colors), name).toBeLessThan(1.5)
   }
 })
@@ -212,8 +225,21 @@ test('is saved for this app only, and says so', async () => {
   await expect(group.locator('.ignored')).toHaveCount(0)
   const before = await shownAt(PLACES)
 
+  // These do something only for two of the styles.
+  const style = row(GLOW.style).getByRole('combobox')
+  for (const [name, count] of [
+    ['Streak', 1],
+    ['Bloom', 0],
+    ['Motion', 1],
+    ['Diffusion', 0]
+  ] as const) {
+    await style.selectOption(name)
+    await expect(row(GLOW.direction), name).toHaveCount(count)
+    await expect(row(GLOW.softness), name).toHaveCount(count)
+  }
+
   // Choosing a style shows something at once.
-  await row(GLOW.style).getByRole('combobox').selectOption('Bloom')
+  await style.selectOption('Bloom')
   await expectSetting(page, GLOW.amount, '50')
   await expect.poll(async () => difference(await shownAt(PLACES), before)).toBeGreaterThan(15)
   await page.getByRole('button', { name: 'Before' }).click()
