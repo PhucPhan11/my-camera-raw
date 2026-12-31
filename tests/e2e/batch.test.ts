@@ -296,22 +296,25 @@ test('stops between two photos, and fits into small windows', async () => {
     })
   }
 
-  // Slow saving, so that there is time to press the button.
+  // The third save waits for the test, so that the button is pressed at a known moment.
   await app.evaluate(({ ipcMain }) => {
     const slow = ipcMain as unknown as {
       _invokeHandlers: Map<string, (...values: unknown[]) => Promise<unknown>>
     }
     const save = slow._invokeHandlers.get('file:save-settings')
     if (!save) throw new Error('No handler')
+    let count = 0
+    const waiting = new Promise<void>((resolve) => ipcMain.once('test:continue', () => resolve()))
     slow._invokeHandlers.set('file:save-settings', async (...values) => {
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      if (++count === 3) await waiting
       return save(...values)
     })
   })
   await dialog().getByRole('button', { name: 'Change 39 photos' }).click()
-  await expect(dialog()).toContainText('Photo 2 of 39')
+  await expect(dialog()).toContainText('Photo 3 of 39')
   await dialog().getByRole('button', { name: 'Stop' }).click()
-  await expect(notice()).toContainText(/Stopped\. Settings copied to \d photos?\./)
-  const count = Number(/to (\d+) photo/.exec((await notice().textContent()) ?? '')?.[1])
-  expect((await readdir(folder)).filter((name) => name.endsWith('.xmp'))).toHaveLength(count + 1)
+  await app.evaluate(({ ipcMain }) => ipcMain.emit('test:continue'))
+  // The photo that is being saved is finished, and no other one is started.
+  await expect(notice()).toContainText('Stopped. Settings copied to 3 photos.')
+  expect((await readdir(folder)).filter((name) => name.endsWith('.xmp'))).toHaveLength(4)
 })
