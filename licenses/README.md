@@ -11,3 +11,7 @@ The built app contains these, next to the npm packages that have their license i
 LibRaw is not changed. It is a separate file in the built app, `libraw-*.wasm`, so it can be replaced with another version. Its source code is at [LibRaw/LibRaw](https://github.com/LibRaw/LibRaw), and that of the package at [colorhythm/libraw-wasm](https://github.com/colorhythm/libraw-wasm).
 
 When updating the package, copy the texts again, because the notices can change.
+
+## Logo
+
+The logo `src/main/logos/Logo HT.png` belongs to its owner. It is not part of this project and has no open license. The app contains it only as a logo to choose for a watermark. Remove it from a copy of this project that is not for its owner.

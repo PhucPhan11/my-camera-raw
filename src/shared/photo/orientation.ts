@@ -50,3 +50,26 @@ export function toStored(
 
 /** Whether width and height change places when the image is turned upright. */
 export const swapsSides = (orientation: Orientation): boolean => orientation >= 5
+
+/**
+ * Copies a JPEG so that browsers do not see its EXIF data. They turn a JPEG that has an orientation,
+ * and ignore `imageOrientation: 'none'`. See docs/failures/jpeg-turned-twice.md.
+ */
+export function hideExif(jpeg: Uint8Array): Uint8Array<ArrayBuffer> {
+  const copy = new Uint8Array(jpeg)
+  const view = new DataView(copy.buffer)
+  let at = 2
+  while (at + 8 <= copy.length && copy[at] === 0xff) {
+    const marker = copy[at + 1]
+    if (marker === 0xff) {
+      at += 1
+      continue
+    }
+    // The picture starts here.
+    if (marker === 0xda || marker === 0xd9) break
+    // Without its name, "Exif", it is data that nobody knows.
+    if (marker === 0xe1 && view.getUint32(at + 4) === 0x45786966) copy[at + 4] = 0
+    at += 2 + view.getUint16(at + 2)
+  }
+  return copy
+}

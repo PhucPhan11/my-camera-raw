@@ -1,13 +1,36 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import type { OpenedFile } from '../../../shared/api'
-import { LONG_SIDE, type ExportOptions } from '../../../shared/export/options'
-import type { Setting } from '../../../shared/xmp/values'
-import { useExport, type ExportCheck, type ExportState, type ExportTarget } from '../useExport'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction
+} from 'react'
+import {
+  FIRST_NUMBER,
+  findPatternProblem,
+  MAX_PATTERN_LENGTH,
+  NAME_PARTS
+} from '../../../shared/export/names'
+import { DEFAULT_EXPORT, LONG_SIDE, type ExportOptions } from '../../../shared/export/options'
+import { findWatermarkProblem, hasMarks, type Watermark } from '../../../shared/export/watermark'
+import { Marker } from '../render/marks'
+import {
+  exportedTargets,
+  useExport,
+  type ExportCheck,
+  type ExportState,
+  type ExportTarget
+} from '../useExport'
+import { useLogos } from '../useWatermark'
+import { WatermarkOptions } from './WatermarkOptions'
+import { WatermarkPreview, type OpenPhoto } from './WatermarkPreview'
 
 type Done = Extract<ExportState, { phase: 'done' }>
 
 const PROBLEMS: Record<Done['problems'][number]['problem'], string> = {
-  jpeg: 'JPEG photos are not exported, because this app cannot apply their settings.',
+  jpeg: 'JPEG photos are not exported without a watermark, because this app cannot apply their settings.',
   settings: 'Its settings cannot be read.',
   decode: 'It cannot be decoded, or the graphics card failed.',
   unreadable: 'It cannot be read. Check that it still exists.',
@@ -16,6 +39,7 @@ const PROBLEMS: Record<Done['problems'][number]['problem'], string> = {
 }
 
 const photos = (count: number) => (count === 1 ? '1 photo' : `${count} photos`)
+const jpegPhotos = (count: number) => (count === 1 ? '1 JPEG photo' : `${count} JPEG photos`)
 
 /** Exports photos as JPEG or TIFF files. */
 export function ExportDialog({
@@ -23,24 +47,47 @@ export function ExportDialog({
   open,
   options,
   onOptions,
+  watermark,
+  onWatermark,
+  onStart,
   onClose
 }: {
   targets: readonly ExportTarget[]
-  /** The photo that is open, with its settings as they are now. */
-  open?: { file: OpenedFile; settings: readonly Setting[] }
+  open?: OpenPhoto
   options: ExportOptions
   onOptions: (options: ExportOptions) => void
+  watermark: Watermark
+  onWatermark: Dispatch<SetStateAction<Watermark>>
+  /** Called when the options are final. */
+  onStart: () => void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => dialog.current?.showModal(), [])
   const { state, run, cancel } = useExport(targets, open)
   const isRunning = state.phase === 'running'
+  const { logo } = watermark
+  // Adding and removing take a moment, in which the other options can change.
+  const logos = useLogos(logo.id, (id) =>
+    onWatermark((now) => ({ ...now, logo: { ...now.logo, id } }))
+  )
+  const { picture, isBroken } = logos
+  const marker = useMemo(() => new Marker(watermark, picture), [watermark, picture])
+  const problem =
+    findPatternProblem(options.namePattern) ??
+    (logo.isOn && isBroken
+      ? 'This logo is damaged or was deleted. Choose another one.'
+      : findWatermarkProblem(watermark))
+  const isLoading = logo.isOn && !picture
+  const isMarked = hasMarks(watermark)
+  const exported = state.phase === 'ready' ? exportedTargets(targets, state.check, isMarked) : []
+  const canStart = exported.length > 0 && !problem && !isLoading
+  const [first = targets[0]] = exported
 
   return (
     <dialog
       ref={dialog}
-      className="export"
+      className={state.phase === 'done' || isRunning ? 'export' : 'export export-setup'}
       aria-labelledby="export-title"
       onCancel={(event) => {
         event.preventDefault()
@@ -54,9 +101,9 @@ export function ExportDialog({
       ) : isRunning ? (
         <>
           <p role="status">
-            Photo {state.index + 1} of {state.check.count}: {state.fileName}
+            Photo {state.index + 1} of {state.count}: {state.fileName}
           </p>
-          <progress aria-label="Progress" value={state.index} max={state.check.count} />
+          <progress aria-label="Progress" value={state.index} max={state.count} />
           <div className="dialog-buttons">
             <button type="button" onClick={cancel}>
               Cancel
@@ -67,13 +114,28 @@ export function ExportDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            void run(options)
+            onStart()
+            void run(options, isMarked ? marker : undefined)
           }}
         >
-          <Options options={options} onOptions={onOptions} />
-          {state.phase === 'ready' ? <Notes check={state.check} /> : <p>Reading the settings…</p>}
+          <div className="export-body">
+            <Options options={options} onOptions={onOptions} exported={exported} />
+            <section className="watermark" aria-labelledby="watermark-title">
+              <h3 id="watermark-title">Watermark</h3>
+              {first && (
+                <WatermarkPreview key={first.id} target={first} open={open} marker={marker} />
+              )}
+              <WatermarkOptions watermark={watermark} onWatermark={onWatermark} logos={logos} />
+            </section>
+            {state.phase === 'ready' ? (
+              <Notes check={state.check} targets={targets} isMarked={isMarked} />
+            ) : (
+              <p>Reading the settings…</p>
+            )}
+          </div>
+          {problem && <p role="alert">{problem}</p>}
           <div className="dialog-buttons">
-            <button type="submit" disabled={state.phase !== 'ready' || state.check.count === 0}>
+            <button type="submit" disabled={!canStart}>
               Choose folder and export…
             </button>
             <button type="button" onClick={onClose}>
@@ -88,13 +150,16 @@ export function ExportDialog({
 
 function Options({
   options,
-  onOptions
+  onOptions,
+  exported
 }: {
   options: ExportOptions
   onOptions: (options: ExportOptions) => void
+  exported: readonly ExportTarget[]
 }) {
   const change = (part: Partial<ExportOptions>) => onOptions({ ...options, ...part })
   const { format, quality, longSide, colorSpace, metadata, includeLocation, existing } = options
+  const { namePattern, firstNumber } = options
 
   return (
     <div className="export-options">
@@ -177,6 +242,27 @@ function Options({
           Include the place where the photo was taken
         </label>
       )}
+      <Field label="File name">
+        <input
+          type="text"
+          maxLength={MAX_PATTERN_LENGTH}
+          spellCheck={false}
+          value={namePattern}
+          onChange={(event) => change({ namePattern: event.target.value })}
+        />
+      </Field>
+      {namePattern.includes('{n}') && (
+        <Field label="First number">
+          <input
+            type="number"
+            {...FIRST_NUMBER}
+            required
+            value={Number.isNaN(firstNumber) ? '' : firstNumber}
+            onChange={(event) => change({ firstNumber: event.target.valueAsNumber })}
+          />
+        </Field>
+      )}
+      <NameExample options={options} exported={exported} />
       <Field label="If a file already exists">
         <select
           value={existing}
@@ -193,6 +279,45 @@ function Options({
   )
 }
 
+/** The name of the first file. The main process makes it, because the page knows no folders. */
+function NameExample({
+  options: { format, namePattern, firstNumber },
+  exported
+}: {
+  options: ExportOptions
+  exported: readonly ExportTarget[]
+}) {
+  const [example, setExample] = useState<string>()
+  const [first] = exported
+  const id = first?.id
+  const count = exported.length
+
+  useEffect(() => {
+    if (id === undefined) return
+    let isCurrent = true
+    const options = { ...DEFAULT_EXPORT, format, namePattern, firstNumber }
+    window.api.getExportName(id, options, { index: 0, count }).then(
+      (name) => isCurrent && setExample(name),
+      // The pattern cannot be used, or the number is missing.
+      () => isCurrent && setExample(undefined)
+    )
+    return () => {
+      isCurrent = false
+    }
+  }, [id, count, format, namePattern, firstNumber])
+
+  return (
+    <p className="export-example">
+      {example && (
+        <>
+          Example: <output>{example}</output>
+        </>
+      )}
+      <small>You can use {NAME_PARTS.join(' ')}</small>
+    </p>
+  )
+}
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label>
@@ -203,12 +328,26 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** What the user should know before starting. */
-function Notes({ check: { jpegs, missing, count } }: { check: ExportCheck }) {
+function Notes({
+  check,
+  targets,
+  isMarked
+}: {
+  check: ExportCheck
+  targets: readonly ExportTarget[]
+  isMarked: boolean
+}) {
+  const { jpegs, missing } = check
+  /** Missing effects are only listed for RAW photos. */
+  const count = targets.length - jpegs.size
+  const jpegNames = targets.filter(({ id }) => jpegs.has(id)).map(({ fileName }) => fileName)
   return (
     <div className="export-notes">
-      {jpegs.length > 0 && (
+      {jpegNames.length > 0 && (
         <p role="note">
-          {photos(jpegs.length)} will be left out: {jpegs.join(', ')}. {PROBLEMS.jpeg}
+          {isMarked
+            ? `${jpegPhotos(jpegNames.length)} will be exported without Camera Raw settings, because this app can only apply them to RAW photos.`
+            : `${photos(jpegNames.length)} will be left out: ${jpegNames.join(', ')}. ${PROBLEMS.jpeg}`}
         </p>
       )}
       {missing.size > 0 && (

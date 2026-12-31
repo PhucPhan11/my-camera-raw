@@ -43,20 +43,27 @@ test('keeps Node out of the page', async () => {
     require: false,
     process: false,
     api: [
+      'addLogo',
       'chooseExportFolder',
       'exportPhoto',
       'getAppInfo',
+      'getExportName',
       'getLabels',
+      'getLogo',
+      'getLogos',
       'getPreview',
       'getRaw',
       'getSummaries',
       'getThumbnail',
+      'getWatermark',
       'openFile',
       'openFolder',
       'openPhoto',
       'ratePhotos',
+      'removeLogo',
       'saveSettings',
-      'setLabels'
+      'setLabels',
+      'setWatermark'
     ]
   })
 })

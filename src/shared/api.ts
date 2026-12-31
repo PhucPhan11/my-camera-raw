@@ -4,7 +4,9 @@ import type { RatingChange } from './library/rating'
 import type { Orientation } from './photo/orientation'
 import type { PixelSize } from './photo/read'
 import type { Crop } from './photo/sensor'
+import type { Logo, LogoProblem } from './export/logo'
 import type { ExportOptions } from './export/options'
+import type { Watermark } from './export/watermark'
 import type { SettingChanges } from './edit/validate'
 import type { Setting } from './xmp/values'
 
@@ -30,17 +32,31 @@ export interface Api {
   getPreview(id: string): Promise<Uint8Array>
   /** An open RAW photo, to be decoded. Rejects if a part of the sensor data is missing. */
   getRaw(id: string): Promise<RawFile>
+  /** The watermark for exports. It is a setting of this app. */
+  getWatermark(): Promise<Watermark>
+  setWatermark(watermark: Watermark): Promise<void>
+  /** The logos to choose from: those that come with the app, then those that the user added. */
+  getLogos(): Promise<Logo[]>
+  /** The picture file of a logo. */
+  getLogo(id: string): Promise<Uint8Array>
+  /** Asks the user for a picture and copies it, so that it does not matter if it is moved. */
+  addLogo(): Promise<AddLogoResult>
+  /** Moves the copy of a logo to the recycle bin, and returns the other logos. */
+  removeLogo(id: string): Promise<Logo[]>
   /** Asks for a folder to export to. The page only gets an ID for it. */
   chooseExportFolder(): Promise<ExportFolderResult>
+  /** The name that an exported photo gets if there is no such file yet. */
+  getExportName(photoId: string, options: ExportOptions, place: ExportPlace): Promise<string>
   /**
    * Writes an exported picture to the chosen folder. The main process adds the metadata, and
-   * makes the file name from the one of the photo.
+   * makes the file name.
    */
   exportPhoto(
     folderId: string,
     photoId: string,
     picture: ExportedPicture,
-    options: ExportOptions
+    options: ExportOptions,
+    place: ExportPlace
   ): Promise<ExportResult>
   /**
    * Saves settings in the open file, or in the sidecar of the open photo. If another program
@@ -124,8 +140,21 @@ export type OpenFolderResult =
   | { status: 'opened'; folderName: string; photos: ListedPhoto[] }
   | { status: 'error'; folderName: string; error: 'no-photos' | 'unreadable' }
 
+export type AddLogoResult =
+  | { status: 'cancelled' }
+  /** `id` is an older logo if it is the same picture. */
+  | { status: 'added'; id: string; logos: Logo[] }
+  | { status: 'failed'; error: LogoProblem | 'unreadable' | 'unwritable' }
+
 export type ExportFolderResult =
   { status: 'cancelled' } | { status: 'chosen'; id: string; folderName: string }
+
+/** Which of the exported photos this is. Photos that are left out do not count. */
+export interface ExportPlace {
+  /** From 0. */
+  index: number
+  count: number
+}
 
 export interface ExportedPicture {
   /** A JPEG, or for TIFF the pixels: red, green and blue with 16 bits each, little-endian. */
@@ -169,7 +198,14 @@ export const IPC = {
   setLabels: 'labels:set',
   getPreview: 'photo:get-preview',
   getRaw: 'photo:get-raw',
+  getWatermark: 'watermark:get',
+  setWatermark: 'watermark:set',
+  getLogos: 'logo:list',
+  getLogo: 'logo:get',
+  addLogo: 'logo:add',
+  removeLogo: 'logo:remove',
   chooseExportFolder: 'export:choose-folder',
+  getExportName: 'export:get-name',
   exportPhoto: 'export:photo',
   saveSettings: 'file:save-settings'
 } as const

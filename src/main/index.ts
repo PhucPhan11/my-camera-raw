@@ -5,11 +5,13 @@ import {
   dialog,
   ipcMain,
   session,
+  shell,
   type IpcMainInvokeEvent,
   type OpenDialogOptions
 } from 'electron'
 import {
   IPC,
+  type AddLogoResult,
   type AppInfo,
   type ExportFolderResult,
   type ExportResult,
@@ -18,11 +20,15 @@ import {
   type SaveResult
 } from '../shared/api'
 import { isSettingChanges } from '../shared/edit/validate'
+import { LOGO_EXTENSIONS } from '../shared/export/logo'
 import { isLabelList } from '../shared/library/labels'
 import { isRatingChange } from '../shared/library/rating'
-import { checkPicture, ExportFolder } from './export'
+import { checkOptions, checkPicture, checkPlace, ExportFolder, exportName } from './export'
 import { readLabels, writeLabels } from './labels'
+import { Logos } from './logos'
+import logoHt from './logos/Logo HT.png?asset'
 import { PHOTO_EXTENSIONS, Photos } from './photos'
+import { readWatermark, writeWatermark } from './watermark'
 
 const photos = new Photos()
 
@@ -154,6 +160,37 @@ ipcMain.handle(IPC.getPreview, (_event, id: string) => photos.preview(id))
 
 ipcMain.handle(IPC.getRaw, (_event, id: string) => photos.raw(id))
 
+const watermarkPath = () => join(app.getPath('userData'), 'watermark.json')
+
+ipcMain.handle(IPC.getWatermark, () => readWatermark(watermarkPath()))
+
+ipcMain.handle(IPC.setWatermark, (_event, watermark: unknown) =>
+  writeWatermark(watermarkPath(), watermark)
+)
+
+const logos = () =>
+  new Logos(join(app.getPath('userData'), 'logos'), [{ name: 'Logo HT', path: logoHt }], (path) =>
+    shell.trashItem(path)
+  )
+
+ipcMain.handle(IPC.getLogos, () => logos().list())
+
+ipcMain.handle(IPC.getLogo, (_event, id: string) => logos().read(id))
+
+ipcMain.handle(IPC.addLogo, async (event): Promise<AddLogoResult> => {
+  const path = await choosePath(event, {
+    title: 'Choose a logo',
+    properties: ['openFile'],
+    filters: [{ name: 'Pictures', extensions: LOGO_EXTENSIONS }]
+  })
+  return path === undefined ? { status: 'cancelled' } : logos().add(path)
+})
+
+ipcMain.handle(IPC.removeLogo, async (_event, id: string) => {
+  await logos().remove(id)
+  return logos().list()
+})
+
 /** Only the folder that was chosen last can be written to. */
 let exportFolder: ExportFolder | undefined
 
@@ -169,19 +206,30 @@ ipcMain.handle(IPC.chooseExportFolder, async (event): Promise<ExportFolderResult
 })
 
 ipcMain.handle(
+  IPC.getExportName,
+  async (_event, photoId: string, options: unknown, place: unknown): Promise<string> =>
+    exportName(await photos.exportSource(photoId), checkOptions(options), checkPlace(place))
+)
+
+ipcMain.handle(
   IPC.exportPhoto,
   async (
     _event,
     folderId: string,
     photoId: string,
     picture: unknown,
-    options: unknown
+    options: unknown,
+    place: unknown
   ): Promise<ExportResult> => {
     if (!exportFolder || exportFolder.id !== folderId) throw new Error('No folder to export to')
-    const checked = checkPicture(picture, options)
-    const source = await photos.exportSource(photoId)
-    return exportFolder.save(source, checked.picture, checked.options, (path) =>
-      photos.isOpen(path)
+    const folder = exportFolder
+    const checked = checkOptions(options)
+    return folder.save(
+      await photos.exportSource(photoId),
+      checkPicture(picture, checked),
+      checked,
+      checkPlace(place),
+      (path) => photos.isOpen(path)
     )
   }
 )

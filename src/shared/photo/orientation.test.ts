@@ -1,5 +1,14 @@
-import { expect, it } from 'vitest'
-import { ORIENTATION_TRANSFORMS, swapsSides, toStored, type Orientation } from './orientation'
+import { describe, expect, it } from 'vitest'
+import { addToJpeg, buildTiff, fakeJpeg, short } from '../../../tests/support/photo-files'
+import {
+  hideExif,
+  ORIENTATION_TRANSFORMS,
+  swapsSides,
+  toStored,
+  type Orientation
+} from './orientation'
+import { readPhoto } from './read'
+import { sourceFromBytes } from './source'
 
 /** Where a CSS transform moves a point, with the center of the image at zero. */
 function transform(css: string, x: number, y: number): [number, number] {
@@ -20,4 +29,32 @@ it('finds the same places as the transforms that turn the preview', () => {
     const shown = transform(ORIENTATION_TRANSFORMS[orientation], stored.x - 30, stored.y - 20)
     expect([shown[0] + width / 2, shown[1] + height / 2], `${orientation}`).toEqual([7, 12])
   }
+})
+
+describe('hideExif', () => {
+  const exif = buildTiff({ tags: { 0x112: short(6) } })
+
+  it('hides the orientation, and changes nothing else', async () => {
+    const jpeg = addToJpeg(fakeJpeg(), { exif, xmp: '<xmp/>' })
+    const before = jpeg.slice()
+    const hidden = hideExif(jpeg)
+    expect(jpeg).toEqual(before)
+    expect((await readPhoto(sourceFromBytes(jpeg))).orientation).toBe(6)
+    const photo = await readPhoto(sourceFromBytes(hidden))
+    expect([photo.orientation, photo.exif]).toEqual([1, undefined])
+    expect(photo.embeddedXmp).toBeDefined()
+    expect(hidden.filter((value, index) => value !== jpeg[index])).toHaveLength(1)
+  })
+
+  it('leaves data alone that is not a complete JPEG', () => {
+    const files = [
+      new Uint8Array(),
+      new Uint8Array([0xff, 0xd8]),
+      new Uint8Array(40).fill(0xff),
+      new Uint8Array(40),
+      fakeJpeg(),
+      addToJpeg(fakeJpeg(), { exif }).slice(0, 9)
+    ]
+    for (const file of files) expect(hideExif(file)).toEqual(file)
+  })
 })

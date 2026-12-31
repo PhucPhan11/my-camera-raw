@@ -890,7 +890,8 @@ dialog h2 {
 }
 
 .export-options select,
-.export-options input[type='number'] {
+.export-options input[type='number'],
+.export-options input[type='text'] {
   min-width: 0;
   padding: 4px 6px;
   font: inherit;
@@ -904,11 +905,176 @@ dialog h2 {
   border-color: #d9534f;
 }
 
-.export-notes {
-  max-height: 140px;
-  margin: 8px 0 16px;
-  overflow-y: auto;
+/* Below the field, in the second column. */
+.export-example {
+  width: calc((100% - 12px) * 1.4 / 2.4);
+  margin: 4px 0 0 auto;
+  overflow-wrap: anywhere;
+}
+
+.export-example small {
+  display: block;
   color: var(--muted);
+}
+
+.export-notes {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+
+/* The options scroll if the window is small. The title and the buttons always stay visible. */
+.export-setup[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(900px, 100vw - 32px);
+  max-width: none;
+  max-height: calc(100vh - 32px);
+}
+
+.export-setup form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.export-setup form > [role='alert'] {
+  margin: 12px 0 0;
+}
+
+.export-setup .dialog-buttons {
+  padding-top: 16px;
+}
+
+.export-body {
+  --preview-height: 220px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 0 32px;
+  min-height: 0;
+  /* Space for the scrollbar, and for the outline of a field that has the focus. */
+  margin: 0 -8px;
+  padding: 2px 8px;
+  overflow-y: auto;
+  /* The preview stays at the top, and must not cover a field that gets the focus. */
+  scroll-padding-top: calc(var(--preview-height) + 8px);
+}
+
+.watermark h3 {
+  margin: 14px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Stays in view while the options below it are scrolled, to see what they do. */
+.watermark-preview {
+  position: sticky;
+  /* Covers the padding too. */
+  top: -2px;
+  display: grid;
+  place-items: center;
+  height: var(--preview-height);
+  color: var(--muted);
+  background: #141414;
+  border-radius: 4px;
+}
+
+.watermark-preview canvas {
+  max-width: 100%;
+  max-height: var(--preview-height);
+}
+
+.mark {
+  margin-top: 10px;
+}
+
+.mark-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mark-source {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.mark-source select,
+.mark-source input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  font: inherit;
+  color: var(--text);
+  background: #1b1b1b;
+  border: 1px solid #555;
+  border-radius: 4px;
+}
+
+.mark-look {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.mark-sliders {
+  flex: 1;
+  min-width: 0;
+}
+
+.mark-slider {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+}
+
+.mark-slider .slider {
+  grid-column: auto;
+}
+
+.mark-value {
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.anchors {
+  display: grid;
+  grid-template-columns: repeat(3, 22px);
+  gap: 2px;
+}
+
+.anchors input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  appearance: none;
+  background: #3a3a3a;
+  border: 1px solid #555;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.anchors input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+@media (width < 800px) {
+  .export-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (height < 640px) {
+  .export-body {
+    --preview-height: 130px;
+  }
 }
 
 .export progress {

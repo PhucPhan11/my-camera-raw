@@ -47,8 +47,8 @@ const SLIDERS = ['exposure', 'highlights', 'shadows', 'vibrance', 'saturation'] 
 
 /** The longer side of the image that is used to find the brightness around each pixel. */
 const GUIDE_SIZE = 1024
-/** The longer side of the picture that the charts are made from. */
-const CHART_SIZE = 512
+/** The longer side of the small picture that `measure` returns. */
+export const MEASURED_SIZE = 512
 /** How far around, as a part of the longer side. */
 const GUIDE_RADIUS = 0.025
 
@@ -177,7 +177,7 @@ export class Renderer {
   measure(develop: Develop): Uint8Array {
     if (!this.photo) return new Uint8Array()
     const { width, height } = uprightSize(this.photo.crop, this.photo.orientation)
-    const size = exportSize({ width, height }, CHART_SIZE)
+    const size = exportSize({ width, height }, MEASURED_SIZE)
     const view = { region: { x: 0, y: 0, width, height }, size }
     return this.read(view, develop, SRGB, 'bytes', 'charts') as Uint8Array
   }

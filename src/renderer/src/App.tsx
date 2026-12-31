@@ -30,6 +30,7 @@ import { useDecoded } from './useDecoded'
 import type { ExportTarget } from './useExport'
 import { useEdits } from './useEdits'
 import { useLibrary, type ViewChange } from './useLibrary'
+import { useWatermark } from './useWatermark'
 
 const ERROR_MESSAGES: Record<OpenError, string> = {
   'invalid-xml': 'It is not valid XML. The file may be damaged or incomplete.',
@@ -75,6 +76,7 @@ export function App() {
   const [isEditingLabels, setIsEditingLabels] = useState(false)
   const [exporting, setExporting] = useState<ExportTarget[]>()
   const [exportOptions, setExportOptions] = useState(DEFAULT_EXPORT)
+  const { watermark, setWatermark, save: storeWatermark } = useWatermark()
   /** Ratings that are being saved. */
   const [ratingCount, setRatingCount] = useState(0)
   const library = useLibrary()
@@ -286,6 +288,17 @@ export function App() {
     setExporting(exportTargets.map(({ id, fileName }) => ({ id, fileName })))
   }
 
+  async function saveWatermark() {
+    try {
+      await storeWatermark()
+    } catch {
+      setFailure({
+        title: "Can't save the watermark",
+        message: 'It is used until you close the app.'
+      })
+    }
+  }
+
   function hideSelected() {
     changeView({ hidden: new Set([...library.hidden, ...library.selection.selected]) })
   }
@@ -476,10 +489,16 @@ export function App() {
       {exporting && (
         <ExportDialog
           targets={exporting}
-          open={file && { file, settings: current }}
+          open={file && { file, settings: current, decoded: decoded?.photo }}
           options={exportOptions}
           onOptions={setExportOptions}
-          onClose={() => setExporting(undefined)}
+          watermark={watermark}
+          onWatermark={setWatermark}
+          onStart={() => void saveWatermark()}
+          onClose={() => {
+            setExporting(undefined)
+            void saveWatermark()
+          }}
         />
       )}
       {isEditingLabels && (
