@@ -1,5 +1,5 @@
 import { DOMParser, onErrorStopParsing, type Element, type Node } from '@xmldom/xmldom'
-import { NS } from './names'
+import { NS, OWN_PREFIX } from './names'
 import { parseXmp } from './parse'
 import { scan, type ScannedElement } from './scan'
 
@@ -9,13 +9,29 @@ export type PropertyChange = string | readonly string[] | null
 /** Changes to properties, by namespace and name. */
 export interface XmpChanges {
   crs?: Readonly<Record<string, PropertyChange>>
+  /** Settings of this app itself. */
+  mcr?: Readonly<Record<string, PropertyChange>>
   xmp?: Readonly<Record<string, PropertyChange>>
+}
+
+/** Sorts changes to settings, which have their names inside the app, by namespace. */
+export function settingChanges(changes: Readonly<Record<string, PropertyChange>>): XmpChanges {
+  const isOwn = (name: string) => name.startsWith(OWN_PREFIX)
+  const entries = Object.entries(changes)
+  return {
+    crs: Object.fromEntries(entries.filter(([name]) => !isOwn(name))),
+    mcr: Object.fromEntries(
+      entries
+        .filter(([name]) => isOwn(name))
+        .map(([name, value]) => [name.slice(OWN_PREFIX.length), value] as const)
+    )
+  }
 }
 
 /** The change could not be made without a risk to the rest of the file. */
 export class UnsafeChangeError extends Error {}
 
-type Namespace = 'crs' | 'xmp'
+type Namespace = 'crs' | 'mcr' | 'xmp'
 export interface Change {
   namespace: Namespace
   name: string
@@ -91,7 +107,11 @@ function toList(changes: XmpChanges, descriptions: ScannedElement[], xml: string
     Object.entries(record)
       .map(([name, value]) => ({ namespace, name, value }))
       .filter(({ name, value }) => value !== null || find(descriptions, namespace, name).length > 0)
-  return [...toChanges('crs', crs), ...toChanges('xmp', changes.xmp ?? {})]
+  return [
+    ...toChanges('crs', crs),
+    ...toChanges('mcr', changes.mcr ?? {}),
+    ...toChanges('xmp', changes.xmp ?? {})
+  ]
 }
 
 /** Works out which parts of the text to replace. */
@@ -271,7 +291,8 @@ export function checkOnlyChanged(before: string, after: string, changes: readonl
     }
     const expected =
       value === null ? undefined : typeof value === 'string' ? value : value.join('; ')
-    if (settings.get(name) !== expected) throw new UnsafeChangeError(`${name} was not saved`)
+    const setting = settings.get(namespace === 'mcr' ? OWN_PREFIX + name : name)
+    if (setting !== expected) throw new UnsafeChangeError(`${name} was not saved`)
   }
 }
 

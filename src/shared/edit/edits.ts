@@ -1,3 +1,5 @@
+import { NO_GLOW } from '../color/glow'
+import { GLOW } from '../xmp/names'
 import type { PropertyChange } from '../xmp/write'
 import { convertList, convertText, type Setting } from '../xmp/values'
 
@@ -55,6 +57,13 @@ export function completeEdits(
         complete[name] = value
       }
     }
+  }
+  // A glow needs both a style and an amount. Choosing a style should show something at once.
+  if (Object.values(GLOW).some((name) => name in edits)) {
+    const isMissing = (name: string) =>
+      !(name in edits) && !settings.some((setting) => setting.name === name)
+    if (isMissing(GLOW.style)) complete[GLOW.style] = NO_GLOW.style
+    else if (GLOW.style in edits && isMissing(GLOW.amount)) complete[GLOW.amount] = '50'
   }
   for (const preset of PRESET_NAMES) {
     const isCustom = settings.some(({ name, raw }) => name === preset.name && raw === 'Custom')

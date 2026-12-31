@@ -1,6 +1,8 @@
+import { GLOW } from '../xmp/names'
 import type { CurvePoint, Setting } from '../xmp/values'
 import type { Points } from './curves'
 import { NEUTRAL, type Look } from './develop'
+import { GLOW_STYLES, NO_GLOW, type GlowLook } from './glow'
 import type { WhitePoint } from './temperature'
 
 /** Reads the settings that change the picture. `PREVIEWED` in `panels.ts` lists the same ones. */
@@ -12,6 +14,8 @@ export function lookOf(settings: readonly Setting[], asShot: WhitePoint): Look {
   }
   // A file can have any number, but the calculation is only made for those of the sliders.
   const slider = (name: string): number => clamp((number(name) ?? 0) / 100, -1, 1)
+  const part = (name: string, fallback: number): number =>
+    clamp((number(name) ?? fallback * 100) / 100, 0, 1)
   const curve = (name: string): Points | undefined => {
     const value = byName.get(name)?.value
     return value?.kind === 'curve' && !isLinear(value.points)
@@ -48,8 +52,21 @@ export function lookOf(settings: readonly Setting[], asShot: WhitePoint): Look {
       red: curve('ToneCurvePV2012Red'),
       green: curve('ToneCurvePV2012Green'),
       blue: curve('ToneCurvePV2012Blue')
+    },
+    glow: {
+      ...styleOf(byName.get(GLOW.style)?.raw, part(GLOW.amount, 0)),
+      range: part(GLOW.range, NO_GLOW.range),
+      spread: part(GLOW.spread, NO_GLOW.spread),
+      warmth: slider(GLOW.warmth)
     }
   }
+}
+
+/** A newer version can have more styles. They are not shown, instead of looking like another one. */
+function styleOf(name: string | undefined, amount: number): Pick<GlowLook, 'style' | 'amount'> {
+  const style = GLOW_STYLES.find((known) => known === name)
+  const isUnknown = name !== undefined && style === undefined
+  return { style: style ?? NO_GLOW.style, amount: isUnknown ? 0 : amount }
 }
 
 /** With "As Shot", the numbers in the file are only for information. */

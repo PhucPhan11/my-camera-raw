@@ -1,11 +1,5 @@
-import {
-  LOCAL,
-  LUMA,
-  MAX_LIGHT,
-  TONE_POWER,
-  TONE_STEPS,
-  VIBRANCE_LOSS
-} from '../../../shared/color/develop'
+import { LOCAL, TONE_POWER, TONE_STEPS, VIBRANCE_LOSS } from '../../../shared/color/develop'
+import { LUMA, MAX_LIGHT } from '../../../shared/color/light'
 
 /** The programs for the graphics card. Each one calculates every pixel of its result. */
 
@@ -216,28 +210,109 @@ void main() {
   result = vec2(keep, mean.r * (1.0 - keep));
 }`
 
-/** The same steps as `developPixel` in `src/shared/color/develop.ts`. Change both together. */
-export const DEVELOP = `${HEAD}
-uniform sampler2D view;
-uniform sampler2D tone;
+/** The same as `lightOf` in `src/shared/color/develop.ts`. Change both together. */
+const LIGHT = `
 uniform sampler2D guide;
-/** Where a pixel of the view is in the guide, from 0 to 1. */
-uniform vec2 origin;
-uniform vec2 right;
-uniform vec2 down;
 uniform mat3 toProPhoto;
-uniform mat3 toScreen;
 uniform vec3 toLuma;
 uniform float exposure;
 uniform float highlights;
 uniform float shadows;
+
+const vec3 LUMA = vec3(${LUMA.map((value) => value.toFixed(8)).join(', ')});
+
+float localStops(float area) {
+  float high = smoothstep(${float(LOCAL.highlights.from)}, ${float(LOCAL.highlights.to)}, area);
+  float low = 1.0 - smoothstep(${float(LOCAL.shadows.from)}, ${float(LOCAL.shadows.to)}, area);
+  return highlights * ${float(LOCAL.highlights.stops)} * high + shadows * ${float(LOCAL.shadows.stops)} * low;
+}
+
+/** \`place\` is where the pixel is in the photo, from 0 to 1. */
+vec3 lightOf(vec3 camera, vec2 place) {
+  vec2 around = texture(guide, place).rg;
+  float area = around.r * log2(max(dot(camera, toLuma), 1e-6)) + around.g;
+  float gain = exp2(exposure + localStops(area + exposure));
+  return max(toProPhoto * camera * gain, 0.0);
+}
+`
+
+/** The same as `glowSource` in `src/shared/color/glow.ts`. Change both together. */
+const GLOW = `
+/** The first and last tone that glows, in stops. */
+uniform vec2 glowTones;
+
+vec3 glowSource(vec3 light) {
+  float limit = min(1.0, ${float(MAX_LIGHT)} / max(1e-6, max(light.r, max(light.g, light.b))));
+  float stops = log2(max(dot(light, LUMA) * limit, 1e-6));
+  return light * limit * smoothstep(glowTones.x, glowTones.y, stops);
+}
+`
+
+/** The light of the whole photo that glows, in a small size. */
+export const GLOW_SOURCE = `${HEAD}
+uniform sampler2D photo;
+out vec4 result;
+${LIGHT}${GLOW}
+void main() {
+  vec2 place = gl_FragCoord.xy / vec2(textureSize(photo, 0));
+  vec3 camera = texelFetch(photo, ivec2(gl_FragCoord.xy), 0).rgb;
+  result = vec4(glowSource(lightOf(camera, place)), 1.0);
+}`
+
+/**
+ * The average along one direction, for colors. The radius can have a fraction, so that the glow
+ * grows evenly and not in steps.
+ */
+export const GLOW_BLUR = `${HEAD}
+uniform sampler2D source;
+uniform vec2 direction;
+uniform float radius;
+out vec4 result;
+
+void main() {
+  ivec2 last = textureSize(source, 0) - 1;
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 way = ivec2(direction);
+  int reach = int(radius);
+  vec3 sum = vec3(0.0);
+  for (int i = -reach; i <= reach; i++) {
+    sum += texelFetch(source, clamp(p + i * way, ivec2(0), last), 0).rgb;
+  }
+  vec3 ends = texelFetch(source, clamp(p - (reach + 1) * way, ivec2(0), last), 0).rgb +
+    texelFetch(source, clamp(p + (reach + 1) * way, ivec2(0), last), 0).rgb;
+  result = vec4((sum + ends * fract(radius)) / (2.0 * radius + 1.0), 1.0);
+}`
+
+/** The same steps as `developPixel` in `src/shared/color/develop.ts`. Change both together. */
+export const DEVELOP = `${HEAD}
+uniform sampler2D view;
+uniform sampler2D tone;
+/** The blurred light of the places that glow. */
+uniform sampler2D glow;
+/** What it is multiplied with. Black if there is no glow. */
+uniform vec3 glowColor;
+uniform float glowLoss;
+/** 1 to add light only where it is stronger than that of the place itself. */
+uniform float isHalo;
+/** Where a pixel of the view is in the photo, from 0 to 1. */
+uniform vec2 origin;
+uniform vec2 right;
+uniform vec2 down;
+uniform mat3 toScreen;
 uniform float vibrance;
 uniform float saturation;
 /** 1 to mark places without details: first the dark ones, then the bright ones. */
 uniform vec2 warnings;
 out vec4 result;
-
-const vec3 LUMA = vec3(${LUMA.map((value) => value.toFixed(8)).join(', ')});
+${LIGHT}${GLOW}
+/** The same as \`applyGlow\` in \`src/shared/color/glow.ts\`. */
+vec3 applyGlow(vec3 light, vec2 place) {
+  if (glowColor == vec3(0.0)) return light;
+  vec3 around = texture(glow, place).rgb;
+  vec3 own = glowSource(light);
+  if (isHalo > 0.0) around = vec3(max(0.0, dot(around, LUMA) - dot(own, LUMA)));
+  return light - own * glowLoss + around * glowColor;
+}
 
 float lookUp(float light, int curve) {
   float at = pow(clamp(light / ${float(MAX_LIGHT)}, 0.0, 1.0), 1.0 / ${float(TONE_POWER)}) * ${float(TONE_STEPS - 1)};
@@ -253,12 +328,6 @@ vec3 applyTone(vec3 c) {
   float newHigh = lookUp(high, 0);
   float newLow = lookUp(low, 0);
   return newLow + (c - low) * (high > low ? (newHigh - newLow) / (high - low) : 0.0);
-}
-
-float localStops(float area) {
-  float high = smoothstep(${float(LOCAL.highlights.from)}, ${float(LOCAL.highlights.to)}, area);
-  float low = 1.0 - smoothstep(${float(LOCAL.shadows.from)}, ${float(LOCAL.shadows.to)}, area);
-  return highlights * ${float(LOCAL.highlights.stops)} * high + shadows * ${float(LOCAL.shadows.stops)} * low;
 }
 
 vec3 applySaturation(vec3 c) {
@@ -278,14 +347,9 @@ vec3 encode(vec3 light) {
 void main() {
   // The first row of the view is at the top, and the first row of the screen at the bottom.
   ivec2 p = ivec2(gl_FragCoord.x, float(textureSize(view, 0).y) - gl_FragCoord.y);
-  vec3 c = texelFetch(view, p, 0).rgb;
-
   vec2 place = origin + (float(p.x) + 0.5) * right + (float(p.y) + 0.5) * down;
-  vec2 around = texture(guide, place).rg;
-  float area = around.r * log2(max(dot(c, toLuma), 1e-6)) + around.g;
-  float gain = exp2(exposure + localStops(area + exposure));
-
-  c = applyTone(max(toProPhoto * c * gain, 0.0));
+  vec3 light = lightOf(texelFetch(view, p, 0).rgb, place);
+  vec3 c = applyTone(applyGlow(light, place));
   c = vec3(lookUp(c.r, 1), lookUp(c.g, 2), lookUp(c.b, 3));
   vec3 color = encode(toScreen * applySaturation(c));
 

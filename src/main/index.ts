@@ -25,6 +25,7 @@ import { isSettingChanges } from '../shared/edit/validate'
 import { LOGO_EXTENSIONS } from '../shared/export/logo'
 import { isLabelList } from '../shared/library/labels'
 import { isRatingChange } from '../shared/library/rating'
+import { settingChanges } from '../shared/xmp/write'
 import { checkOptions, checkPicture, checkPlace, ExportFolder, exportName } from './export'
 import { readLabels, writeLabels } from './labels'
 import { Logos } from './logos'
@@ -244,7 +245,7 @@ ipcMain.handle(
   IPC.saveSettings,
   (_event, id: string, changes: unknown, mergeOutsideChanges: unknown): Promise<SaveResult> => {
     if (!isSettingChanges(changes)) throw new Error('These settings cannot be changed')
-    return photos.save(id, { crs: changes }, mergeOutsideChanges === true)
+    return photos.save(id, settingChanges(changes), mergeOutsideChanges === true)
   }
 )
 
