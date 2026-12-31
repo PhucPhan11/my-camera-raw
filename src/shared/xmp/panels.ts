@@ -381,6 +381,27 @@ export const PANELS: readonly PanelDefinition[] = [
 ]
 
 /**
+ * How to name a setting outside of its panel. Labels that exist several times, such as "Amount",
+ * get the name of their group.
+ */
+export function fullLabel(name: string): string {
+  return FULL_LABELS.get(name) ?? name
+}
+
+const ALL_LABELS = PANELS.flatMap((panel) =>
+  panel.groups.flatMap((group) =>
+    group.settings.map(({ name, label }) => ({ name, label, group: group.title ?? panel.title }))
+  )
+)
+
+const FULL_LABELS: ReadonlyMap<string, string> = new Map(
+  ALL_LABELS.map(({ name, label, group }) => {
+    const isUnique = ALL_LABELS.filter((other) => other.label === label).length === 1
+    return [name, isUnique ? label : `${group}: ${label}`]
+  })
+)
+
+/**
  * Arranges settings into panels. Every setting appears exactly once, and empty panels are left out.
  * If the settings can be edited, optional ones with a range are listed too, so they can be added.
  */

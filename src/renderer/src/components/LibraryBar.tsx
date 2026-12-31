@@ -1,6 +1,7 @@
 import { isFiltering, NO_FILTER, type Filter } from '../../../shared/library/arrange'
 import { MAX_RATING, type RatingChange } from '../../../shared/library/rating'
 import type { SortOrder } from '../../../shared/library/sort'
+import type { BatchKind } from '../useBatch'
 import type { Library, ViewChange } from '../useLibrary'
 
 const NONE: ReadonlySet<string> = new Set()
@@ -13,7 +14,8 @@ export function LibraryBar({
   onChange,
   onHide,
   onRate,
-  onEditLabels
+  onEditLabels,
+  onBatch
 }: {
   library: Library
   isRating: boolean
@@ -21,6 +23,8 @@ export function LibraryBar({
   onHide: () => void
   onRate: (change: RatingChange) => void
   onEditLabels: () => void
+  /** Changes the other selected photos after one of them. */
+  onBatch: (kind: BatchKind) => void
 }) {
   const { folder, shown, summaries, selection, sort, setSort, filter, hidden, labels, unread } =
     library
@@ -77,6 +81,22 @@ export function LibraryBar({
         </label>
         {isRating && <span role="status">Saving…</span>}
         <div className="library-buttons">
+          <button
+            type="button"
+            onClick={() => onBatch('copy')}
+            disabled={selected.length < 2}
+            title="Copy settings from one of the selected photos to the others"
+          >
+            Copy settings…
+          </button>
+          <button
+            type="button"
+            onClick={() => onBatch('match')}
+            disabled={selected.length < 2}
+            title="Make the selected photos as bright as one of them"
+          >
+            Match exposure…
+          </button>
           <button type="button" onClick={onEditLabels}>
             Edit labels…
           </button>

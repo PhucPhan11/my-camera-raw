@@ -97,7 +97,8 @@ export function changesBetween(
   return changes
 }
 
-function originalValue(settings: readonly Setting[], name: string): EditValue | null {
+/** The value of a setting in the form of an edit, or `null` if there is none. */
+export function originalValue(settings: readonly Setting[], name: string): EditValue | null {
   const setting = settings.find((candidate) => candidate.name === name)
   if (!setting) return null
   const isList = setting.value.kind === 'curve' || setting.value.kind === 'list'
@@ -126,7 +127,7 @@ function toSetting(name: string, value: EditValue): Setting {
 const toRaw = (value: EditValue): string => (typeof value === 'string' ? value : value.join('; '))
 
 /** `0.5` and `+0.50` are the same value. */
-function sameValue(setting: Setting, value: EditValue): boolean {
+export function sameValue(setting: Setting, value: EditValue): boolean {
   const edited = toSetting(setting.name, value)
   if (setting.value.kind === 'number' && edited.value.kind === 'number') {
     return setting.value.number === edited.value.number
