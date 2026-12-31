@@ -1,4 +1,11 @@
-import { LOCAL, LUMA, MAX_LIGHT, TONE_POWER, TONE_STEPS } from '../../../shared/color/develop'
+import {
+  LOCAL,
+  LUMA,
+  MAX_LIGHT,
+  TONE_POWER,
+  TONE_STEPS,
+  VIBRANCE_LOSS
+} from '../../../shared/color/develop'
 
 /** The programs for the graphics card. Each one calculates every pixel of its result. */
 
@@ -257,7 +264,9 @@ float localStops(float area) {
 vec3 applySaturation(vec3 c) {
   float high = max(c.r, max(c.g, c.b));
   float current = high > 0.0 ? 1.0 - min(c.r, min(c.g, c.b)) / high : 0.0;
-  float factor = (1.0 + saturation) * (1.0 + vibrance * 0.8 * (1.0 - current));
+  float red = high > 0.0 && vibrance > 0.0 ? max(0.0, c.r - max(c.g, c.b)) / high : 0.0;
+  float reach = 1.0 - ${float(VIBRANCE_LOSS.strong)} * current - ${float(VIBRANCE_LOSS.red)} * red;
+  float factor = (1.0 + saturation) * (1.0 + vibrance * reach);
   return max(mix(vec3(dot(c, LUMA)), c, factor), 0.0);
 }
 
