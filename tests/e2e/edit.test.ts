@@ -2,7 +2,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { GLOW } from '../../src/shared/xmp/names'
 import { PANELS } from '../../src/shared/xmp/panels'
+import { settingChanges, updateXmp } from '../../src/shared/xmp/write'
 import { expectSetting, openFile, launchApp } from '../support/app'
 import { addToJpeg, buildTiff, fakeJpeg } from '../support/photo-files'
 
@@ -54,12 +56,26 @@ const redo = () => page.getByRole('button', { name: 'Redo' })
 
 test('changes, resets and undoes every slider', async () => {
   test.setTimeout(180_000)
-  const names = PANELS.flatMap((panel) =>
-    panel.groups.flatMap((group) => group.settings.flatMap((s) => (s.range ? [s.name] : [])))
+  const sliders = PANELS.flatMap(({ groups }) => groups.flatMap(({ settings }) => settings)).filter(
+    ({ range }) => range
   )
-  expect(names.length).toBeGreaterThan(80)
-  await expect(page.locator('.slider')).toHaveCount(names.length)
+  const always = sliders.filter(({ onlyWith }) => !onlyWith)
+  expect(always.length).toBeGreaterThan(80)
+  await expect(page.locator('.slider')).toHaveCount(always.length)
+  await changeEach(always.map(({ name }) => name))
 
+  // The others are only listed if another setting makes them useful.
+  const others = sliders.filter(({ onlyWith }) => onlyWith)
+  const path = join(folder, 'streak.xmp')
+  const changes = settingChanges({ [GLOW.style]: 'Streak' })
+  await writeFile(path, updateXmp(await readFile('example/PP_06598.xmp', 'utf8'), changes, new Date())) // prettier-ignore
+  await openFile(app, page, path)
+  await expect(page.locator('.slider')).toHaveCount(sliders.length)
+  await changeEach(others.map(({ name }) => name))
+})
+
+/** Changes each slider with a key, resets it, and undoes both. */
+async function changeEach(names: readonly string[]): Promise<void> {
   for (const name of names) {
     const before = await field(name).inputValue()
     // Away from the end of the range, so that the key always changes something.
@@ -80,7 +96,7 @@ test('changes, resets and undoes every slider', async () => {
     await expect(undo(), name).toBeDisabled()
   }
   await expect(page.getByText('Not saved')).toHaveCount(0)
-})
+}
 
 test('keeps everything in place when a setting changes', async () => {
   const place = () => row('Dehaze').boundingBox()

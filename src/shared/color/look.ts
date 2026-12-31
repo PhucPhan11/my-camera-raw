@@ -57,7 +57,9 @@ export function lookOf(settings: readonly Setting[], asShot: WhitePoint): Look {
       ...styleOf(byName.get(GLOW.style)?.raw, part(GLOW.amount, 0)),
       range: part(GLOW.range, NO_GLOW.range),
       spread: part(GLOW.spread, NO_GLOW.spread),
-      warmth: slider(GLOW.warmth)
+      warmth: slider(GLOW.warmth),
+      direction: clamp(number(GLOW.direction) ?? 0, -180, 180),
+      softness: part(GLOW.softness, NO_GLOW.softness)
     }
   }
 }

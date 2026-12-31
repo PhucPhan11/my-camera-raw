@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { applyGlow, GLOW_PASSES, glowRadius, glowSource, NO_GLOW, prepareGlow, type Glow, type GlowLook } from './glow' // prettier-ignore
+import {
+  applyGlow,
+  GLOW_PASSES,
+  GLOW_STYLES,
+  glowRadius,
+  glowSource,
+  NO_GLOW,
+  prepareGlow,
+  trailWeight,
+  type Glow,
+  type GlowLook
+} from './glow'
 import { dot, LUMA, MAX_LIGHT } from './light'
 import type { Vector } from './matrix'
 
@@ -24,6 +35,25 @@ describe('prepareGlow', () => {
     const [near, middle, far] = [0, 0.5, 1].map((spread) => glowOf({ spread }).reach)
     expect((middle ?? 0) / (near ?? 1)).toBeCloseTo((far ?? 0) / (middle ?? 1), 5)
     expect(far).toBeLessThan(0.1)
+  })
+
+  it('draws light out to one side with Motion, and to both with Streak', () => {
+    expect(glowOf({ style: 'Bloom', direction: 90 }).trail).toBeUndefined()
+    const right = glowOf({ style: 'Motion' }).trail
+    expect(right).toMatchObject({ x: 1, goesBothWays: false })
+    expect(right?.y).toBeCloseTo(0, 10)
+    const up = glowOf({ style: 'Streak', direction: 90 }).trail
+    expect(up).toMatchObject({ y: -1, goesBothWays: true })
+    expect(up?.x).toBeCloseTo(0, 10)
+    // Spread makes it longer, and Softness wider.
+    const longer = glowOf({ style: 'Streak', spread: 1 })
+    expect(longer.trail?.length).toBeGreaterThan(3 * (up?.length ?? 1))
+    expect(longer.reach).toBe(glowOf({ style: 'Streak' }).reach)
+    expect(glowOf({ style: 'Streak', softness: 1 }).reach).toBeGreaterThan(3 * longer.reach)
+  })
+
+  it('lets a trail become weaker until it ends', () => {
+    expect([0, 0.5, 1, 2].map(trailWeight)).toEqual([1, 0.25, 0, 0])
   })
 
   it('has squares that together are as wide as the reach', () => {
@@ -93,7 +123,7 @@ describe('applyGlow', () => {
     expect(greenOf(yellow)).toBeGreaterThan(greenOf(orange))
     expect(greenOf(orange)).toBeGreaterThan(greenOf(red))
 
-    for (const style of ['Diffusion', 'Bloom'] as const) {
+    for (const style of ['Diffusion', 'Bloom', 'Motion', 'Streak'] as const) {
       const [cool, none, warm] = [-1, 0, 1].map((warmth) => shown(style, warmth))
       const blueOf = ([r, , b]: Vector = [1, 0, 0]) => b / r
       expect(blueOf(cool)).toBeGreaterThan(1.1)
@@ -104,7 +134,7 @@ describe('applyGlow', () => {
   })
 
   it('never makes light negative', () => {
-    for (const style of ['Diffusion', 'Bloom', 'Halation'] as const) {
+    for (const style of GLOW_STYLES) {
       const glow = glowOf({ style, range: 1, warmth: -1 })
       for (const light of [WHITE, DARK, [9, 0, 2] as Vector]) {
         for (const value of applyGlow(light, [0, 0, 0], glow)) {

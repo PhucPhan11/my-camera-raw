@@ -1,4 +1,4 @@
-import { GLOW_STYLES } from '../color/glow'
+import { GLOW_STYLES, TRAIL_STYLES } from '../color/glow'
 import { GLOW } from './names'
 import type { Setting } from './values'
 
@@ -25,6 +25,8 @@ export interface SettingDefinition {
   names?: Readonly<Record<string, string>>
   /** Hidden when missing, instead of being listed as "Not set". */
   optional?: boolean
+  /** Hidden unless another setting has one of these values, because it does nothing then. */
+  onlyWith?: { name: string; values: readonly string[] }
 }
 
 export interface GroupDefinition {
@@ -57,6 +59,7 @@ const HALF: Range = { ...PERCENT, start: 50 }
 const QUARTER: Range = { ...PERCENT, start: 25 }
 const DEGREES: Range = { min: 0, max: 360 }
 const ON_OFF = { '0': 'Off', '1': 'On' }
+const TRAILS = { name: GLOW.style, values: TRAIL_STYLES }
 
 const COLORS = ['Red', 'Orange', 'Yellow', 'Green', 'Aqua', 'Blue', 'Purple', 'Magenta']
 
@@ -355,7 +358,9 @@ export const PANELS: readonly PanelDefinition[] = [
           slider(GLOW.amount, 'Amount', PERCENT),
           slider(GLOW.range, 'Range', HALF),
           slider(GLOW.spread, 'Spread', HALF),
-          slider(GLOW.warmth, 'Warmth', SIGNED)
+          slider(GLOW.warmth, 'Warmth', SIGNED),
+          { ...slider(GLOW.direction, 'Direction', { min: -180, max: 180 }), onlyWith: TRAILS },
+          { ...slider(GLOW.softness, 'Softness', HALF), onlyWith: TRAILS }
         ]
       }
     ]
@@ -425,7 +430,8 @@ const FULL_LABELS: ReadonlyMap<string, string> = new Map(
 )
 
 /**
- * Arranges settings into panels. Every setting appears exactly once, and empty panels are left out.
+ * Arranges settings into panels. Every setting appears exactly once, except for those that do
+ * nothing because of another one. Empty panels are left out.
  * If the settings can be edited, optional ones with a range are listed too, so they can be added.
  */
 export function buildPanels(
@@ -434,7 +440,8 @@ export function buildPanels(
   /** Where sliders start for this photo, by name. */
   starts: Readonly<Record<string, number>> = {}
 ): Panel[] {
-  const remaining = new Map(settings.map((setting) => [setting.name, setting]))
+  const all = new Map(settings.map((setting) => [setting.name, setting]))
+  const remaining = new Map(all)
 
   const panels: Panel[] = PANELS.map((panel) => ({
     title: panel.title,
@@ -449,6 +456,8 @@ export function buildPanels(
         rows: group.settings.flatMap((definition): PanelRow[] => {
           const setting = remaining.get(definition.name)
           remaining.delete(definition.name)
+          const { onlyWith } = definition
+          if (onlyWith && !onlyWith.values.includes(all.get(onlyWith.name)?.raw ?? '')) return []
           return setting || !definition.optional || (canEdit && definition.range)
             ? [{ ...definition, range: rangeOf(definition, starts), setting }]
             : []
