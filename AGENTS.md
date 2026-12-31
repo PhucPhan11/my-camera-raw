@@ -23,6 +23,7 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 | `tests/support`  | Builds small photo files and a color chart for tests                                                                          |
 | `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                                                               |
 | `scripts`        | The checks and graph commands described below                                                                                 |
+| `.run`           | Run configurations for IntelliJ IDEA. They start the scripts of `package.json`                                                |
 
 Opening a file goes: `App.tsx` → `window.api.openFile()` → `src/main/index.ts` (dialog) → `src/main/photos.ts`, which reads the photo with `src/shared/photo/read.ts` and the sidecar with `src/main/xmp-file.ts` → back to `App.tsx`. There, `PhotoView.tsx` asks for the preview by ID, and `src/shared/xmp/panels.ts` arranges the settings into panels.
 

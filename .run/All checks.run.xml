@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="All checks" type="CompoundRunConfigurationType">
+    <toRun name="Format check" type="js.build_tools.npm" />
+    <toRun name="Harness check" type="js.build_tools.npm" />
+    <toRun name="Lint" type="js.build_tools.npm" />
+    <toRun name="Typecheck" type="js.build_tools.npm" />
+    <toRun name="Unit tests" type="js.build_tools.npm" />
+    <method v="2" />
+  </configuration>
+</component>

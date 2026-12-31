@@ -11,6 +11,7 @@
   "scripts": {
     "postinstall": "install-electron",
     "dev": "electron-vite dev",
+    "dev:debug": "electron-vite dev --sourcemap --inspect 9229 --remoteDebuggingPort 9222",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "lint": "eslint . --max-warnings 0",

@@ -29,6 +29,7 @@ npm run dev
 | Command                 | What it does                                                     |
 | ----------------------- | ---------------------------------------------------------------- |
 | `npm run dev`           | Start the app with hot reload                                    |
+| `npm run dev:debug`     | The same, and let a debugger connect, see below                  |
 | `npm run build`         | Build into `out/`                                                |
 | `npm start`             | Run the built app                                                |
 | `npm run lint`          | Check the code with ESLint                                       |
@@ -38,6 +39,17 @@ npm run dev
 | `npm run test:e2e`      | Run end-to-end tests on the built app; run `npm run build` first |
 | `npm run check:harness` | Check that the docs still match the code                         |
 | `npm run graph:setup`   | Set up the optional knowledge graph, see below                   |
+
+## IntelliJ IDEA
+
+The run configurations in `.run/` appear in the run menu when you open the project. They need the Node.js and JavaScript Debugger plugins.
+
+To stop at breakpoints:
+
+1. **Run** "Dev with debugging", and wait for the window.
+2. **Debug** "Attach to main process" for code in `src/main`, or "Attach to page" for code in `src/renderer`. Both can be connected at the same time.
+
+While `npm run dev:debug` runs, other programs on your computer can connect to the app too. Use `npm run dev` when you do not need a debugger.
 
 ## Project layout
 
