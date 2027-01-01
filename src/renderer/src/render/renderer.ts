@@ -301,7 +301,6 @@ export class Renderer {
           set.texture('glow', glow)
           set.numbers('glowColor', develop.glow.color)
           set.numbers('glowLoss', [develop.glow.loss])
-          set.numbers('isHalo', [Number(develop.glow.isHalo)])
         } else set.numbers('glowColor', [0, 0, 0])
         set.place((x, y) => {
           const { x: across, y: along } = this.placeOf(view, x, y)
@@ -325,7 +324,14 @@ export class Renderer {
     for (const name of ['exposure', 'highlights', 'shadows'] as const) {
       set.numbers(name, [develop[name]])
     }
-    if (develop.glow) set.numbers('glowTones', [develop.glow.from, develop.glow.to])
+    if (!develop.glow) return
+    const { kind, gain, from, to, limit, boost } = develop.glow
+    set.numbers('glowTones', [from, to])
+    set.numbers('glowGain', [gain])
+    set.numbers('glowLimit', [limit])
+    set.numbers('glowBoost', [boost])
+    set.numbers('isHaze', [Number(kind === 'haze')])
+    set.numbers('isHalo', [Number(kind === 'halo')])
   }
 
   /**
@@ -337,8 +343,10 @@ export class Renderer {
     if (!glow || !this.photo) return undefined
     const { crop, orientation, small, glow: textures } = this.photo
     const [result, spare] = textures
-    const { from, to, reach, trail } = glow
-    const key = JSON.stringify([from, to, reach, trail, toProPhoto, exposure, highlights, shadows])
+    const { trail } = glow
+    // The color and the loss are only used later, when the picture adds the glow.
+    const source = { ...glow, color: undefined, loss: undefined }
+    const key = JSON.stringify([source, toProPhoto, exposure, highlights, shadows])
     if (key === this.lastGlow?.key) return this.lastGlow.texture
     const size = smallSize(crop, GLOW_SIZE)
     this.run('glowSource', result, size, (set) => {

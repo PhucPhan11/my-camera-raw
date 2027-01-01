@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import type { Vector } from '../../src/shared/color/matrix'
 import { toStored, type Orientation } from '../../src/shared/photo/orientation'
-import { GLOW, NS } from '../../src/shared/xmp/names'
+import { GLOW, GLOW_STYLE_NAMES, NS } from '../../src/shared/xmp/names'
 import { convertText, type Setting } from '../../src/shared/xmp/values'
 import { newSidecar, settingChanges, updateXmp } from '../../src/shared/xmp/write'
 import { cornersJpeg, expectSetting, launchApp, openFile, pixelsOf } from '../support/app'
@@ -126,15 +126,18 @@ const exportedAt = ({ width, height, values }: Pixels, places: readonly (readonl
 
 const STYLES: Values[] = [
   {},
-  { style: 'Diffusion', amount: '80' },
-  { style: 'Bloom', amount: '80', spread: '70', warmth: '-60' },
-  { style: 'Halation', amount: '100', range: '20', spread: '50', warmth: '40' },
+  { style: '0', amount: '80', range: '100', warmth: '30' },
+  { style: '1', amount: '80', spread: '70', warmth: '-60' },
+  { style: '2', amount: '100', range: '20', spread: '100', warmth: '40' },
   { style: 'Motion', amount: '100', direction: '20', softness: '30' },
   { style: 'Streak', amount: '100', spread: '70', direction: '-90', softness: '80' }
 ]
 
+const nameOf = ({ style }: Values) =>
+  Object.entries(GLOW_STYLE_NAMES).find(([value]) => value === style)?.[1] ?? 'no glow'
+
 for (const values of STYLES) {
-  const style = values.style ?? 'no glow'
+  const style = nameOf(values)
   test(`shows ${style} like the calculation, also in an export`, async () => {
     await openRoom('photo', SMALL, values)
     const at = expectedScene(SMALL, toSettings(values))
@@ -150,7 +153,7 @@ test('makes every style look different', async () => {
   const shown: { style: string; colors: number[][] }[] = []
   for (const [index, values] of STYLES.entries()) {
     await openRoom(`style-${index}`, SMALL, values)
-    const style = values.style ?? 'no glow'
+    const style = nameOf(values)
     const colors = await shownAt(PLACES)
     for (const other of shown) {
       expect(difference(colors, other.colors), `${style}, ${other.style}`).toBeGreaterThan(15)
@@ -186,7 +189,7 @@ test('is the same for turned photos', async () => {
 test('is the same at every zoom, and in an export', async () => {
   // Larger than the image that the glow is made from, and exported in several strips.
   const large = room(1920, 1280)
-  const values: Values = { style: 'Bloom', amount: '100', spread: '80', warmth: '50' }
+  const values: Values = { style: '1', amount: '100', spread: '80', warmth: '50' }
   await openRoom('large', large, values)
   const exported = await exportTiff('large')
   expect([exported.width, exported.height]).toEqual([1920, 1280])
@@ -218,10 +221,10 @@ test('is the same at every zoom, and in an export', async () => {
   }
 })
 
-test('is saved for this app only, and says so', async () => {
+test('is saved with the names of Camera Raw if it has the style', async () => {
   await openRoom('edit', SMALL, {})
   const group = page.getByRole('region', { name: 'Glow' })
-  await expect(group).toContainText('Camera Raw and Lightroom ignore them.')
+  await expect(group).toContainText('Camera Raw ignores them.')
   await expect(group.locator('.ignored')).toHaveCount(0)
   const before = await shownAt(PLACES)
 
@@ -233,13 +236,13 @@ test('is saved for this app only, and says so', async () => {
     ['Motion', 1],
     ['Diffusion', 0]
   ] as const) {
-    await style.selectOption(name)
+    await style.selectOption({ label: name })
     await expect(row(GLOW.direction), name).toHaveCount(count)
     await expect(row(GLOW.softness), name).toHaveCount(count)
   }
 
   // Choosing a style shows something at once.
-  await style.selectOption('Bloom')
+  await style.selectOption({ label: 'Bloom' })
   await expectSetting(page, GLOW.amount, '50')
   await expect.poll(async () => difference(await shownAt(PLACES), before)).toBeGreaterThan(15)
   await page.getByRole('button', { name: 'Before' }).click()
@@ -249,18 +252,59 @@ test('is saved for this app only, and says so', async () => {
   await button('Save').click()
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
-  const xmp = await readFile(join(folder, 'edit.xmp'), 'utf8')
-  expect(xmp).toContain(`"${NS.mcr}"`)
-  expect(xmp).toContain('mcr:GlowStyle="Bloom"')
-  expect(xmp).not.toContain('crs:Glow')
-  const shown = await shownAt(PLACES)
-  await openFile(app, page, join(folder, 'edit.arw'))
-  await expect(canvas()).toBeVisible()
-  await expectSetting(page, GLOW.style, 'Bloom')
-  await expect.poll(async () => difference(await shownAt(PLACES), shown)).toBeLessThanOrEqual(1)
+  const saved = () => readFile(join(folder, 'edit.xmp'), 'utf8')
+  const bloom = await saved()
+  expect(bloom).toContain('crs:GlowStyle="1"')
+  expect(bloom).toContain('crs:Glow="50"')
+  expect(bloom).not.toContain(NS.mcr)
+  await checkReopened('Bloom')
+
+  // Camera Raw does not know this one. The sliders keep their values.
+  const warmth = await row(GLOW.warmth).getByRole('textbox').inputValue()
+  await style.selectOption({ label: 'Streak' })
+  await expect(row(GLOW.warmth).getByRole('textbox')).toHaveValue(warmth)
+  await button('Save').click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  const streak = await saved()
+  expect(streak).toContain('mcr:GlowStyle="Streak"')
+  expect(streak).toContain('mcr:GlowAmount="50"')
+  expect(streak).not.toContain('crs:Glow')
+
+  // All of that was one step.
+  await button('Undo').click()
+  await expect(style).toHaveValue('1')
+  await button('Save').click()
+  await expect.poll(async () => (await saved()).includes('crs:GlowStyle="1"')).toBe(true)
+  expect(await saved()).not.toContain('mcr:Glow')
+  await button('Redo').click()
+  await button('Save').click()
+  await expect.poll(async () => (await saved()).includes('mcr:GlowStyle="Streak"')).toBe(true)
+  await checkReopened('Streak')
 
   // JPEG photos cannot be changed, so there is nothing to choose.
   await writeFile(join(folder, 'photo.jpg'), fakeJpeg())
   await openFile(app, page, join(folder, 'photo.jpg'))
   await expect(group).toHaveCount(0)
+})
+
+/** Whether the saved file has this style and looks the same. */
+async function checkReopened(style: string): Promise<void> {
+  const shown = await shownAt(PLACES)
+  await openFile(app, page, join(folder, 'edit.arw'))
+  await expect(canvas()).toBeVisible()
+  await expectSetting(page, GLOW.style, style)
+  await expect.poll(async () => difference(await shownAt(PLACES), shown)).toBeLessThanOrEqual(1)
+}
+
+test('opens a file from before the names of Camera Raw were known', async () => {
+  await openRoom('new', SMALL, { style: '2', amount: '100', warmth: '-50' })
+  const shown = await shownAt(PLACES)
+  const older = { GlowStyle: 'Halation', GlowAmount: '100', GlowWarmth: '-50' }
+  const xmp = updateXmp(newSidecar('arw', new Date()), { mcr: older }, new Date())
+  await writeFile(join(folder, 'old.xmp'), xmp)
+  await writeFile(join(folder, 'old.arw'), buildRaw({ ...SMALL, preview }))
+  await openFile(app, page, join(folder, 'old.arw'))
+  await expect(page.getByRole('img', { name: 'old.arw' }).and(page.locator('.decoded'))).toBeVisible() // prettier-ignore
+  await expectSetting(page, GLOW.style, 'Halation')
+  expect(difference(await shownAt(PLACES), shown)).toBeLessThanOrEqual(1)
 })

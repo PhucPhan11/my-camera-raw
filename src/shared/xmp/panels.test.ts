@@ -72,7 +72,7 @@ describe('buildPanels', () => {
     const set = (title: string) =>
       rowsOf(panels, title).flatMap((row) => (row.setting ? [`${row.label} ${row.setting.raw}`] : [])) // prettier-ignore
     expect(
-      panels.flatMap(({ groups }) => groups).find((g) => g.title === 'Glow in Camera Raw')?.rows
+      panels.flatMap(({ groups }) => groups).find((g) => g.title === 'Glow')?.rows
     ).toMatchObject([
       // prettier-ignore
       { name: 'GlowStyle', names: { '0': 'Diffusion' }, setting: { raw: '0' } },
@@ -108,7 +108,7 @@ describe('buildPanels', () => {
 
   it('does not offer to change what is only shown', () => {
     const readOnly = PANELS.flatMap(({ groups }) => groups.flatMap(({ settings }) => settings)).filter((s) => s.readOnly) // prettier-ignore
-    expect(readOnly.map(({ name }) => name)).toEqual(['PerspectiveUpright', 'GlowStyle'])
+    expect(readOnly.map(({ name }) => name)).toEqual(['PerspectiveUpright'])
     for (const { name } of readOnly) expect(isSettingChanges({ [name]: '1' })).toBe(false)
   })
 

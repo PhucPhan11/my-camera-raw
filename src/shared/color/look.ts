@@ -1,8 +1,8 @@
-import { GLOW } from '../xmp/names'
+import { GLOW, GLOW_STYLE_NAMES } from '../xmp/names'
 import type { CurvePoint, Setting } from '../xmp/values'
 import type { Points } from './curves'
 import { NEUTRAL, type Look } from './develop'
-import { GLOW_STYLES, NO_GLOW, type GlowLook } from './glow'
+import { NO_GLOW, type GlowLook } from './glow'
 import type { WhitePoint } from './temperature'
 
 /** Reads the settings that change the picture. `PREVIEWED` in `panels.ts` lists the same ones. */
@@ -14,8 +14,11 @@ export function lookOf(settings: readonly Setting[], asShot: WhitePoint): Look {
   }
   // A file can have any number, but the calculation is only made for those of the sliders.
   const slider = (name: string): number => clamp((number(name) ?? 0) / 100, -1, 1)
-  const part = (name: string, fallback: number): number =>
-    clamp((number(name) ?? fallback * 100) / 100, 0, 1)
+  // Camera Raw ignores such numbers for its glow, instead of using the nearest one.
+  const glow = (name: string, fallback: number, min = 0): number => {
+    const value = number(name)
+    return value !== undefined && value >= min && value <= 100 ? value / 100 : fallback
+  }
   const curve = (name: string): Points | undefined => {
     const value = byName.get(name)?.value
     return value?.kind === 'curve' && !isLinear(value.points)
@@ -54,20 +57,20 @@ export function lookOf(settings: readonly Setting[], asShot: WhitePoint): Look {
       blue: curve('ToneCurvePV2012Blue')
     },
     glow: {
-      ...styleOf(byName.get(GLOW.style)?.raw, part(GLOW.amount, 0)),
-      range: part(GLOW.range, NO_GLOW.range),
-      spread: part(GLOW.spread, NO_GLOW.spread),
-      warmth: slider(GLOW.warmth),
+      ...styleOf(byName.get(GLOW.style)?.raw, glow(GLOW.amount, 0)),
+      range: glow(GLOW.range, NO_GLOW.range),
+      spread: glow(GLOW.spread, NO_GLOW.spread),
+      warmth: glow(GLOW.warmth, 0, -100),
       direction: clamp(number(GLOW.direction) ?? 0, -180, 180),
-      softness: part(GLOW.softness, NO_GLOW.softness)
+      softness: glow(GLOW.softness, NO_GLOW.softness)
     }
   }
 }
 
 /** A newer version can have more styles. They are not shown, instead of looking like another one. */
-function styleOf(name: string | undefined, amount: number): Pick<GlowLook, 'style' | 'amount'> {
-  const style = GLOW_STYLES.find((known) => known === name)
-  const isUnknown = name !== undefined && style === undefined
+function styleOf(raw: string | undefined, amount: number): Pick<GlowLook, 'style' | 'amount'> {
+  const style = Object.entries(GLOW_STYLE_NAMES).find(([value]) => value === raw)?.[1]
+  const isUnknown = raw !== undefined && style === undefined
   return { style: style ?? NO_GLOW.style, amount: isUnknown ? 0 : amount }
 }
 

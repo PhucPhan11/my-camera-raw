@@ -1,3 +1,4 @@
+import { GLOW, GLOW_STYLE_NAMES } from './names'
 import type { Setting } from './values'
 
 /**
@@ -65,7 +66,6 @@ export const MISSING_EFFECTS: readonly { label: string; settings: readonly strin
   { label: 'Lens Blur', settings: ['LensBlur'] },
   { label: 'Grain', settings: ['GrainAmount'] },
   { label: 'Vignette', settings: ['PostCropVignetteAmount'] },
-  { label: 'Glow in Camera Raw', settings: ['Glow'] },
   {
     label: 'Masks and Retouching',
     settings: [
@@ -93,9 +93,13 @@ export const MISSING_EFFECTS: readonly { label: string; settings: readonly strin
 /** The effects that these settings turn on, but that the picture does not show. */
 export function missingEffects(settings: readonly Setting[]): string[] {
   const active = new Set(settings.filter(isOn).map(({ name }) => name))
-  return MISSING_EFFECTS.filter((effect) => effect.settings.some((name) => active.has(name))).map(
-    ({ label }) => label
-  )
+  const labels = MISSING_EFFECTS.filter((effect) =>
+    effect.settings.some((name) => active.has(name))
+  ).map(({ label }) => label)
+  // A newer version can have more styles.
+  const style = settings.find(({ name }) => name === GLOW.style)?.raw ?? '0'
+  const isUnknown = !Object.hasOwn(GLOW_STYLE_NAMES, style)
+  return isUnknown && active.has(GLOW.amount) ? [...labels, 'Glow'] : labels
 }
 
 /** Numbers that change nothing, if that is not zero. */

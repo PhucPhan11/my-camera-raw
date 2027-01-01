@@ -31,10 +31,19 @@ describe('prepareGlow', () => {
     expect(prepareGlow({ ...NO_GLOW, style: 'Bloom', range: 1, warmth: 1 })).toBeUndefined()
   })
 
-  it('reaches further by the same factor with each step of Spread', () => {
-    const [near, middle, far] = [0, 0.5, 1].map((spread) => glowOf({ spread }).reach)
-    expect((middle ?? 0) / (near ?? 1)).toBeCloseTo((far ?? 0) / (middle ?? 1), 5)
-    expect(far).toBeLessThan(0.1)
+  it('reaches as far as in Camera Raw, in percent of the longer side', () => {
+    // From the light around a small lamp, with Spread at 0, 50 and 100.
+    const measured = {
+      Diffusion: [0.56, 0.84, 1.6],
+      Bloom: [0.56, 1.6, 11],
+      Halation: [0.28, 0.67, 1.6]
+    }
+    for (const [style, reaches] of Object.entries(measured)) {
+      reaches.forEach((reach, i) => {
+        const glow = glowOf({ style: style as GlowLook['style'], spread: i / 2 })
+        expect((glow.reach * 100) / reach, `${style} ${i}`).toBeCloseTo(1, 1)
+      })
+    }
   })
 
   it('draws light out to one side with Motion, and to both with Streak', () => {
@@ -68,34 +77,84 @@ describe('prepareGlow', () => {
 
 describe('glowSource', () => {
   it('takes only the brightest tones with a small Range, and nearly all with a large one', () => {
-    const small = glowOf({ style: 'Bloom', range: 0 })
-    expect(glowSource(WHITE, small)).toEqual(WHITE)
-    expect(glowSource(GRAY, small)).toEqual([0, 0, 0])
-    const large = glowOf({ style: 'Bloom', range: 1 })
-    expect(brightness(glowSource(GRAY, large))).toBeCloseTo(0.18, 5)
-    // Even then, darkness has no light to give.
-    expect(brightness(glowSource([0.001, 0.001, 0.001], large))).toBeLessThan(0.0001)
+    for (const style of ['Bloom', 'Halation', 'Motion', 'Streak'] as const) {
+      const small = glowOf({ style, range: 0 })
+      expect(brightness(glowSource(WHITE, small)), style).toBeGreaterThan(0.95)
+      expect(glowSource(GRAY, small), style).toEqual([0, 0, 0])
+      const large = glowOf({ style, range: 1 })
+      expect(brightness(glowSource(GRAY, large)), style).toBeGreaterThan(0.01)
+      // Even then, darkness has no light to give.
+      expect(brightness(glowSource([0.0001, 0.0001, 0.0001], large)), style).toBeLessThan(0.0001)
+    }
+  })
+
+  it('gives as much light as in Camera Raw', () => {
+    // How much light gray squares gave to a place beside them, as a part of what one with a light
+    // of 0.6 gave. With Range at 0, 50 and 100.
+    const lights = [0.11, 0.216, 0.36, 0.6, 0.712, 0.844, 1]
+    const measured = {
+      Bloom: [
+        [0, 0, 0, 0.002, 0.132, 1.449, 5.835],
+        [0, 0.036, 0.364, 1, 1.185, 3.887, 8.3],
+        [0.173, 0.36, 0.6, 1, 1.185, 3.887, 8.3]
+      ],
+      Halation: [
+        [0, 0, 0, 0, 0.049, 0.997, 4.844],
+        [0, 0, 0.003, 0.544, 0.961, 3.831, 8.307],
+        [0, 0.063, 0.424, 1, 1.185, 3.888, 8.307]
+      ]
+    }
+    for (const [style, ranges] of Object.entries(measured)) {
+      ranges.forEach((parts, i) => {
+        const glow = glowOf({ style: style as GlowLook['style'], range: i / 2 })
+        lights.forEach((light, j) => {
+          const own = light / glow.gain
+          const [given] = glowSource([own, own, own], glow)
+          const name = `${style}, Range ${i * 50}, light ${light}`
+          expect(Math.abs(given / 0.6 - (parts[j] ?? 0)), name).toBeLessThan(0.16)
+        })
+      })
+    }
   })
 
   it('never gives endless light', () => {
-    const [r, g, b] = glowSource([500, 100, 0], glowOf({ style: 'Bloom' }))
+    const [r, g, b] = glowSource([500, 100, 0], glowOf({ style: 'Motion', range: 1 }))
     expect(r).toBeCloseTo(MAX_LIGHT, 5)
     expect(g).toBeCloseTo(MAX_LIGHT / 5, 5)
     expect(b).toBe(0)
-    expect(glowSource([0, 0, 0], glowOf({ range: 1 }))).toEqual([0, 0, 0])
+    for (const style of GLOW_STYLES) {
+      const glow = glowOf({ style, range: 1 })
+      expect(brightness(glowSource([500, 500, 500], glow)), style).toBeLessThanOrEqual(5.01)
+      expect(glowSource([0, 0, 0], glow), style).toEqual([0, 0, 0])
+    }
   })
 })
 
 describe('applyGlow', () => {
-  it('softens with Diffusion, but keeps even areas as bright as they are', () => {
-    const glow = glowOf({ style: 'Diffusion' })
-    for (const light of [WHITE, GRAY, DARK]) {
-      const same = applyGlow(light, glowSource(light, glow), glow)
-      same.forEach((value, i) => expect(value).toBeCloseTo(light[i] ?? 0, 5))
+  it('changes even areas like Camera Raw with Diffusion', () => {
+    const lights = [0.02, 0.056, 0.11, 0.183, 0.257, 0.361, 0.508, 0.714]
+    const measured: [Partial<GlowLook>, number[]][] = [
+      [{ range: 0 }, [0.02, 0.056, 0.11, 0.185, 0.286, 0.491, 0.774, 0.914]],
+      [{ range: 0.5 }, [0.02, 0.055, 0.105, 0.204, 0.345, 0.545, 0.775, 0.914]],
+      [{ range: 1 }, [0.016, 0.041, 0.097, 0.212, 0.348, 0.545, 0.775, 0.914]],
+      [{ amount: 0.5 }, [0.02, 0.055, 0.108, 0.193, 0.301, 0.453, 0.642, 0.814]]
+    ]
+    for (const [look, results] of measured) {
+      const glow = glowOf({ style: 'Diffusion', ...look })
+      lights.forEach((value, i) => {
+        const own = value / glow.gain
+        const light: Vector = [own, own, own]
+        const result = applyGlow(light, glowSource(light, glow), glow)[0] * glow.gain
+        const name = `${JSON.stringify(look)}, light ${value}`
+        expect(Math.abs(result - (results[i] ?? 0)), name).toBeLessThan(0.008)
+      })
     }
-    // Bright places next to dark ones lose light, and the dark ones get it.
+  })
+
+  it('takes light from bright places next to dark ones with Diffusion', () => {
+    const glow = glowOf({ style: 'Diffusion', range: 1 })
     expect(brightness(applyGlow(WHITE, [0.3, 0.3, 0.3], glow))).toBeLessThan(0.9)
-    expect(brightness(applyGlow(DARK, [0.3, 0.3, 0.3], glow))).toBeGreaterThan(0.1)
+    expect(brightness(applyGlow(GRAY, [0.6, 0.6, 0.6], glow))).toBeGreaterThan(0.3)
   })
 
   it('only adds light with Bloom', () => {
@@ -106,18 +165,19 @@ describe('applyGlow', () => {
     }
   })
 
-  it('colors only the places beside bright ones with Halation', () => {
-    const glow = glowOf({ style: 'Halation' })
-    expect(applyGlow(WHITE, [0.6, 0.6, 0.6], glow)).toEqual(WHITE)
-    const [r, g, b] = applyGlow(DARK, [0.6, 0.6, 0.6], glow)
-    expect(r).toBeGreaterThan(g * 1.3)
-    expect(g).toBeGreaterThan(b)
+  it('adds red light with Halation, for bright places of any color', () => {
+    const glow = glowOf({ style: 'Halation', range: 1 })
+    for (const light of [WHITE, [0.02, 0.9, 0.02], [0.3, 0.3, 0.9]] as Vector[]) {
+      const [r, g, b] = applyGlow([0, 0, 0], glowSource(light, glow), glow)
+      expect(g / r).toBeCloseTo(0.4, 5)
+      expect(b / r).toBeCloseTo(0.13, 5)
+    }
   })
 
   it('goes from yellow to red, or from cool to warm, with Warmth', () => {
     const around: Vector = [0.4, 0.4, 0.4]
     const shown = (style: GlowLook['style'], warmth: number) =>
-      applyGlow(DARK, around, glowOf({ style, warmth }))
+      applyGlow(GRAY, around, glowOf({ style, warmth, range: 1 }))
     const [yellow, orange, red] = [-1, 0, 1].map((warmth) => shown('Halation', warmth))
     const greenOf = ([r, g]: Vector = [1, 0, 0]) => g / r
     expect(greenOf(yellow)).toBeGreaterThan(greenOf(orange))
@@ -129,7 +189,6 @@ describe('applyGlow', () => {
       expect(blueOf(cool)).toBeGreaterThan(1.1)
       expect(blueOf(none)).toBeCloseTo(1, 4)
       expect(blueOf(warm)).toBeLessThan(0.9)
-      expect(brightness(warm ?? WHITE)).toBeCloseTo(brightness(cool ?? DARK), 5)
     }
   })
 

@@ -1,6 +1,5 @@
-import { dot, LUMA, mapVector, MAX_LIGHT, smoothstep, toStops } from './light'
-import { apply, type Vector } from './matrix'
-import { convert, PRO_PHOTO, SRGB } from './spaces'
+import { clamp, dot, mapVector, MAX_LIGHT, smoothstep } from './light'
+import type { Vector } from './matrix'
 
 export const GLOW_STYLES = ['Diffusion', 'Bloom', 'Halation', 'Motion', 'Streak'] as const
 export type GlowStyle = (typeof GLOW_STYLES)[number]
@@ -34,19 +33,33 @@ export const NO_GLOW: GlowLook = {
 }
 
 /**
+ * What a place does with the light around it. `haze`: it is replaced by soft light with more
+ * contrast. `light`: light is added. `halo`: light is added that has a color of its own.
+ */
+export type GlowKind = 'haze' | 'light' | 'halo'
+
+/**
  * How light spreads to the places around it. The graphics card does the same calculation in
  * `src/renderer/src/render/shaders.ts`, so change both together.
  */
 export interface Glow {
-  /** Places below `from` do not glow, and those above `to` glow fully. In stops, see `toStops`. */
+  kind: GlowKind
+  /** What light is multiplied with for the calculation. All numbers below are for that light. */
+  gain: number
+  /**
+   * Places below `from` do not glow, and those above `to` glow fully. These are square roots of
+   * light, which are closer to what the eye sees.
+   */
   from: number
   to: number
+  /** Brighter light does not glow more. */
+  limit: number
+  /** How much the brightest places glow in addition, as a multiple of their light. */
+  boost: number
   /** What the light from around is multiplied with, in linear ProPhoto RGB. */
   color: Vector
-  /** The part of its own light that a place loses to the places around it. */
+  /** The part of its own light that a place loses to a haze. */
   loss: number
-  /** Whether the light is only added where it is stronger than that of the place itself. */
-  isHalo: boolean
   /** How far the light goes to all sides, as a part of the longer side of the photo. */
   reach: number
   /** Missing if the light goes to all sides only. */
@@ -64,43 +77,87 @@ export interface Trail {
   goesBothWays: boolean
 }
 
-/** The strongest effect of each style. */
+/*
+ * The numbers for Diffusion, Bloom and Halation follow Camera Raw 18.6, which was measured. See
+ * "How close it is to Camera Raw" in docs/decisions/glow.md before changing them. Those for Motion
+ * and Streak are our own.
+ */
+
+/**
+ * Camera Raw makes RAW photos this much brighter before its glow. In this app, the base curve does
+ * that later. Measured with gray places of the example: 0.34 stops.
+ */
+const CAMERA_RAW_GAIN = 1.27
+
+/** Which tones glow: the middle of the change from dark to light, and how far Range moves it. */
+const TONES: Record<GlowStyle, { middle: number; range: number }> = {
+  Diffusion: { middle: 0.55, range: 0.37 },
+  Bloom: { middle: 0.95, range: 0.75 },
+  Halation: { middle: 0.98, range: 0.435 },
+  Motion: { middle: 0.84, range: 0.74 },
+  Streak: { middle: 0.84, range: 0.74 }
+}
+/** How far this change reaches to both sides of its middle. */
+const TONES_WIDTH = 0.18
+
+/** How much each color of linear ProPhoto RGB counts for this. */
+export const GLOW_LUMA: Vector = [0.22, 0.52, 0.26]
+
+/** From this light on, places glow more than their light alone would. */
+export const GLOW_BOOST_FROM = 0.709
+
+/** The light of a lamp becomes weak when it is spread over a long trail. */
 const STRENGTH: Record<GlowStyle, number> = {
-  Diffusion: 0.5,
-  Bloom: 0.9,
-  Halation: 0.8,
-  // The light of a lamp becomes weak when it is spread over a long trail.
+  Diffusion: 1,
+  Bloom: 1,
+  Halation: 1,
   Motion: 1.2,
   Streak: 1.8
 }
 
-/** Colors of the light in linear sRGB, for the ends and the middle of Warmth. */
-const TINTS = {
-  light: { cool: [0.55, 0.8, 1], middle: [1, 1, 1], warm: [1, 0.78, 0.5] },
-  halo: { cool: [1, 0.65, 0.1], middle: [1, 0.32, 0.07], warm: [1, 0.09, 0.03] }
-} as const satisfies Record<string, Record<'cool' | 'middle' | 'warm', Vector>>
+/** What light is multiplied with at the ends of Warmth, in linear ProPhoto RGB. */
+const TINTS = { cool: [0.7, 0.91, 1.3], warm: [1.4, 1.12, 0.6] } as const satisfies Record<
+  string,
+  Vector
+>
+/** A haze lies over the whole picture, and gets a weaker tint. */
+const HAZE_TINT = 0.79
 
-const TO_PRO_PHOTO = convert(SRGB, PRO_PHOTO)
+/** The part of a haze that comes from around a place. The rest is its own light. */
+export const HAZE_AROUND = 0.72
+/** How a haze changes the contrast. See `hazeLight`. */
+export const HAZE_CURVE = [-0.0443, -3.3445, 12.361, -8.4181] as const
 
 /** Returns `undefined` if there is no glow. */
 export function prepareGlow(look: GlowLook): Glow | undefined {
-  const { style, amount, spread, warmth, softness } = look
+  const { style, amount, range, warmth, softness } = look
   const isTrail = TRAIL_STYLES.includes(style)
   if (amount <= 0) return undefined
-  // A haze lies over the whole picture, so more tones are a part of it.
-  const range = style === 'Diffusion' ? 0.5 + look.range / 2 : look.range
-  const to = -4 * range ** 2
-  const strength = STRENGTH[style] * amount
+  const kind = style === 'Diffusion' ? 'haze' : style === 'Halation' ? 'halo' : 'light'
+  const middle = TONES[style].middle - TONES[style].range * range
+  // The amount of a haze says how much of it replaces the light of a place.
+  const strength = kind === 'haze' ? 1 : STRENGTH[style] * amount
   return {
-    from: to - 1 - 3 * range,
-    to,
-    color: mapVector(tintOf(style, warmth), (value) => value * strength),
-    loss: style === 'Diffusion' ? strength : 0,
-    isHalo: style === 'Halation',
+    kind,
+    gain: isTrail ? 1 : CAMERA_RAW_GAIN,
+    from: middle - TONES_WIDTH,
+    to: middle + TONES_WIDTH,
+    limit: isTrail ? MAX_LIGHT : 1,
+    boost: kind === 'haze' || isTrail ? 0 : 4,
+    color: mapVector(tintOf(kind, warmth), (value) => value * strength),
+    loss: kind === 'haze' ? amount : 0,
     // Each step of the slider makes it larger by the same factor.
-    reach: isTrail ? 0.001 * 12 ** softness : 0.004 * 16 ** spread,
+    reach: isTrail ? 0.001 * 12 ** softness : reachOf(look),
     trail: isTrail ? trailOf(look) : undefined
   }
+}
+
+/** Each step of Spread makes the glow larger, and the last steps more than the first ones. */
+function reachOf({ style, spread }: GlowLook): number {
+  if (style === 'Halation') return Math.exp(-1.28 + 1.747 * spread) / 100
+  // A haze only goes half as far on this scale.
+  const part = style === 'Diffusion' ? spread / 2 : spread
+  return Math.exp(-0.585 + 1.223 * part + 1.762 * part ** 2) / 100
 }
 
 function trailOf({ style, direction, spread }: GlowLook): Trail {
@@ -116,39 +173,57 @@ function trailOf({ style, direction, spread }: GlowLook): Trail {
 /** How much light is left after a part of the trail, from 0 to 1. It ends softly. */
 export const trailWeight = (part: number): number => Math.max(0, 1 - part) ** 2
 
-function tintOf(style: GlowStyle, warmth: number): Vector {
-  const { cool, middle, warm } = TINTS[style === 'Halation' ? 'halo' : 'light']
-  const [r, g, b] = warmth < 0 ? cool : warm
-  const part = Math.abs(warmth)
-  const mixed: Vector = [
-    middle[0] + (r - middle[0]) * part,
-    middle[1] + (g - middle[1]) * part,
-    middle[2] + (b - middle[2]) * part
-  ]
-  const tint = apply(TO_PRO_PHOTO, mixed)
-  // Warmth changes the color of a haze, but not how bright it is.
-  return style === 'Halation' ? tint : mapVector(tint, (value) => value / dot(tint, LUMA))
+function tintOf(kind: GlowKind, warmth: number): Vector {
+  // From orange to red. Only green changes.
+  if (kind === 'halo') return [1, 0.4 - 0.18 * warmth, 0.13]
+  const end = warmth < 0 ? TINTS.cool : TINTS.warm
+  const part = Math.abs(warmth) * (kind === 'haze' ? HAZE_TINT : 1)
+  return mapVector(end, (value) => 1 + (value - 1) * part)
+}
+
+/** Otherwise a lamp would be endlessly bright after raising Exposure. */
+function limitLight(light: Vector, { gain, limit }: Glow): Vector {
+  const scale = Math.min(gain, limit / Math.max(1e-6, ...light))
+  return mapVector(light, (value) => value * scale)
+}
+
+/** How much a place with this brightness glows, from 0 to 1. */
+const shareOf = (level: number, { from, to }: Glow): number =>
+  smoothstep(from, to, Math.sqrt(level))
+
+/** The light of a haze: dark tones are darker than before, and the others brighter. */
+function hazeLight(light: number): number {
+  const x = Math.sqrt(clamp(light))
+  const [a, b, c, d] = HAZE_CURVE
+  return Math.max(0, x + x * (1 - x) * (a + x * (b + x * (c + x * d)))) ** 2
 }
 
 /** The light that a place gives to the places around it. */
-export function glowSource(light: Vector, { from, to }: Glow): Vector {
-  // Otherwise a lamp would be endlessly bright after raising Exposure.
-  const limit = Math.min(1, MAX_LIGHT / Math.max(1e-6, ...light))
-  const share = limit * smoothstep(from, to, toStops(dot(light, LUMA) * limit))
-  return mapVector(light, (value) => value * share)
+export function glowSource(light: Vector, glow: Glow): Vector {
+  const limited = limitLight(light, glow)
+  if (glow.kind === 'haze') return mapVector(limited, hazeLight)
+  const level = dot(limited, GLOW_LUMA)
+  const weight = shareOf(level, glow) * (1 + glow.boost * smoothstep(GLOW_BOOST_FROM, 1, level))
+  // Film has its halo in one layer, which only sees how bright the light is.
+  return glow.kind === 'halo'
+    ? [level * weight, level * weight, level * weight]
+    : mapVector(limited, (value) => value * weight)
 }
 
 /** Adds the glow. `around` is what `glowSource` gives for the places around, blurred. */
 export function applyGlow(light: Vector, around: Vector, glow: Glow): Vector {
-  const { color, loss, isHalo } = glow
+  const [r, g, b] = mapVector(glow.color, (value) => value / glow.gain)
+  if (glow.kind !== 'haze') {
+    return [light[0] + around[0] * r, light[1] + around[1] * g, light[2] + around[2] * b]
+  }
+  const limited = limitLight(light, glow)
   const own = glowSource(light, glow)
-  const halo = Math.max(0, dot(around, LUMA) - dot(own, LUMA))
-  const [r, g, b] = isHalo ? [halo, halo, halo] : around
-  return [
-    light[0] - own[0] * loss + r * color[0],
-    light[1] - own[1] * loss + g * color[1],
-    light[2] - own[2] * loss + b * color[2]
-  ]
+  const share = glow.loss * shareOf(dot(limited, GLOW_LUMA), glow)
+  const change = (color: 0 | 1 | 2, tint: number) => {
+    const haze = own[color] + (around[color] - own[color]) * HAZE_AROUND
+    return light[color] + share * (haze * tint - limited[color] / glow.gain)
+  }
+  return [change(0, r), change(1, g), change(2, b)]
 }
 
 /** How often the average of a square is taken. Three times is close to a round, soft blur. */

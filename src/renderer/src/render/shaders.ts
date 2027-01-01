@@ -1,5 +1,7 @@
 import { LOCAL, TONE_POWER, TONE_STEPS, VIBRANCE_LOSS } from '../../../shared/color/develop'
+import { GLOW_BOOST_FROM, GLOW_LUMA, HAZE_AROUND, HAZE_CURVE } from '../../../shared/color/glow'
 import { LUMA, MAX_LIGHT } from '../../../shared/color/light'
+import type { Vector } from '../../../shared/color/matrix'
 
 /** The programs for the graphics card. Each one calculates every pixel of its result. */
 
@@ -12,6 +14,8 @@ precision highp usampler2D;
 
 /** Writes a number so that GLSL does not take it for an integer. */
 const float = (value: number): string => value.toFixed(4)
+const vec3 = (vector: Vector): string =>
+  `vec3(${vector.map((value) => value.toFixed(8)).join(', ')})`
 
 /** One triangle that covers everything. */
 export const VERTEX = `#version 300 es
@@ -219,7 +223,7 @@ uniform float exposure;
 uniform float highlights;
 uniform float shadows;
 
-const vec3 LUMA = vec3(${LUMA.map((value) => value.toFixed(8)).join(', ')});
+const vec3 LUMA = ${vec3(LUMA)};
 
 float localStops(float area) {
   float high = smoothstep(${float(LOCAL.highlights.from)}, ${float(LOCAL.highlights.to)}, area);
@@ -238,13 +242,38 @@ vec3 lightOf(vec3 camera, vec2 place) {
 
 /** The same as `glowSource` in `src/shared/color/glow.ts`. Change both together. */
 const GLOW = `
-/** The first and last tone that glows, in stops. */
+/** The first and last tone that glows, as square roots of light. */
 uniform vec2 glowTones;
+uniform float glowGain;
+uniform float glowLimit;
+uniform float glowBoost;
+/** 1 for a haze, and for light with a color of its own. */
+uniform float isHaze;
+uniform float isHalo;
+
+const vec3 GLOW_LUMA = ${vec3(GLOW_LUMA)};
+
+vec3 limitLight(vec3 light) {
+  return light * min(glowGain, glowLimit / max(1e-6, max(light.r, max(light.g, light.b))));
+}
+
+float shareOf(float level) {
+  return smoothstep(glowTones.x, glowTones.y, sqrt(level));
+}
+
+vec3 hazeLight(vec3 light) {
+  vec3 x = sqrt(clamp(light, 0.0, 1.0));
+  vec3 change = ${float(HAZE_CURVE[0])} + x * (${float(HAZE_CURVE[1])} + x * (${float(HAZE_CURVE[2])} + x * ${float(HAZE_CURVE[3])}));
+  vec3 value = max(x + x * (1.0 - x) * change, 0.0);
+  return value * value;
+}
 
 vec3 glowSource(vec3 light) {
-  float limit = min(1.0, ${float(MAX_LIGHT)} / max(1e-6, max(light.r, max(light.g, light.b))));
-  float stops = log2(max(dot(light, LUMA) * limit, 1e-6));
-  return light * limit * smoothstep(glowTones.x, glowTones.y, stops);
+  vec3 limited = limitLight(light);
+  if (isHaze > 0.0) return hazeLight(limited);
+  float level = dot(limited, GLOW_LUMA);
+  float weight = shareOf(level) * (1.0 + glowBoost * smoothstep(${float(GLOW_BOOST_FROM)}, 1.0, level));
+  return (isHalo > 0.0 ? vec3(level) : limited) * weight;
 }
 `
 
@@ -325,8 +354,6 @@ uniform sampler2D glow;
 /** What it is multiplied with. Black if there is no glow. */
 uniform vec3 glowColor;
 uniform float glowLoss;
-/** 1 to add light only where it is stronger than that of the place itself. */
-uniform float isHalo;
 /** Where a pixel of the view is in the photo, from 0 to 1. */
 uniform vec2 origin;
 uniform vec2 right;
@@ -342,9 +369,11 @@ ${LIGHT}${GLOW}
 vec3 applyGlow(vec3 light, vec2 place) {
   if (glowColor == vec3(0.0)) return light;
   vec3 around = texture(glow, place).rgb;
-  vec3 own = glowSource(light);
-  if (isHalo > 0.0) around = vec3(max(0.0, dot(around, LUMA) - dot(own, LUMA)));
-  return light - own * glowLoss + around * glowColor;
+  vec3 color = glowColor / glowGain;
+  if (isHaze == 0.0) return light + around * color;
+  vec3 limited = limitLight(light);
+  vec3 haze = mix(glowSource(light), around, ${float(HAZE_AROUND)});
+  return light + glowLoss * shareOf(dot(limited, GLOW_LUMA)) * (haze * color - limited / glowGain);
 }
 
 float lookUp(float light, int curve) {

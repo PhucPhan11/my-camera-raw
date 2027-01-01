@@ -1,5 +1,5 @@
-import { GLOW_STYLES, TRAIL_STYLES } from '../color/glow'
-import { GLOW } from './names'
+import { TRAIL_STYLES } from '../color/glow'
+import { GLOW, GLOW_STYLE_NAMES } from './names'
 import type { Setting } from './values'
 
 export interface Range {
@@ -35,8 +35,6 @@ export interface GroupDefinition {
   title?: string
   /** What the user should know about these settings. */
   note?: string
-  /** Settings of this app itself. They are hidden when they are missing and cannot be added. */
-  isOwn?: boolean
   settings: SettingDefinition[]
 }
 
@@ -387,32 +385,10 @@ export const PANELS: readonly PanelDefinition[] = [
         ]
       },
       {
-        // The names and styles are those that Camera Raw 18.6 writes. See `docs/decisions/glow.md`.
-        title: 'Glow in Camera Raw',
-        settings: [
-          {
-            name: 'GlowStyle',
-            label: 'Style',
-            names: { '0': 'Diffusion', '1': 'Bloom', '2': 'Halation' },
-            optional: true,
-            readOnly: true
-          },
-          optional('Glow', 'Amount'),
-          optional('GlowRange', 'Range'),
-          optional('GlowSpread', 'Spread'),
-          optional('GlowWarmth', 'Warmth')
-        ]
-      },
-      {
         title: 'Glow',
-        note: 'Only this app knows these settings. Camera Raw and Lightroom ignore them.',
-        isOwn: true,
+        note: 'Motion and Streak only work in this app. Camera Raw ignores them.',
         settings: [
-          {
-            name: GLOW.style,
-            label: 'Style',
-            names: Object.fromEntries(GLOW_STYLES.map((style) => [style, style]))
-          },
+          { name: GLOW.style, label: 'Style', names: GLOW_STYLE_NAMES },
           slider(GLOW.amount, 'Amount', PERCENT),
           slider(GLOW.range, 'Range', HALF),
           slider(GLOW.spread, 'Spread', HALF),
@@ -505,10 +481,6 @@ export function buildPanels(
   const panels: Panel[] = PANELS.map((panel) => ({
     title: panel.title,
     groups: panel.groups
-      .filter(
-        ({ isOwn, settings }) =>
-          !isOwn || canEdit || settings.some(({ name }) => remaining.has(name))
-      )
       .map((group) => ({
         title: group.title,
         note: group.note,

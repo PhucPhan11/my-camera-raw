@@ -1,4 +1,3 @@
-import { NO_GLOW } from '../color/glow'
 import { GLOW } from '../xmp/names'
 import type { PropertyChange } from '../xmp/write'
 import { convertList, convertText, type Setting } from '../xmp/values'
@@ -31,7 +30,9 @@ export function setEdit(
   value: EditValue
 ): Edits {
   const original = settings.find((setting) => setting.name === name)
-  return original && sameValue(original, value)
+  // A new style of the glow would bring its own amount, if there was no edit that says 0.
+  const isNeeded = name === GLOW.amount && GLOW.style in edits
+  return original && !isNeeded && sameValue(original, value)
     ? resetEdit(edits, name)
     : { ...edits, [name]: value }
 }
@@ -60,10 +61,11 @@ export function completeEdits(
   }
   // A glow needs both a style and an amount. Choosing a style should show something at once.
   if (Object.values(GLOW).some((name) => name in edits)) {
-    const isMissing = (name: string) =>
-      !(name in edits) && !settings.some((setting) => setting.name === name)
-    if (isMissing(GLOW.style)) complete[GLOW.style] = NO_GLOW.style
-    else if (GLOW.style in edits && isMissing(GLOW.amount)) complete[GLOW.amount] = '50'
+    const rawOf = (name: string) => settings.find((setting) => setting.name === name)?.raw
+    if (!(GLOW.style in edits) && rawOf(GLOW.style) === undefined) complete[GLOW.style] = '0'
+    // Camera Raw writes an amount of 0 for every photo without a glow.
+    const isOff = Number(rawOf(GLOW.amount) ?? 0) === 0
+    if (GLOW.style in edits && !(GLOW.amount in edits) && isOff) complete[GLOW.amount] = '50'
   }
   for (const preset of PRESET_NAMES) {
     const isCustom = settings.some(({ name, raw }) => name === preset.name && raw === 'Custom')

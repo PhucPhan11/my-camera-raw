@@ -1,4 +1,5 @@
 import { DOMParser, onErrorStopParsing, type Element, type Node } from '@xmldom/xmldom'
+import { writeGlow } from './glow-names'
 import { NS, OWN_PREFIX } from './names'
 import { parseXmp } from './parse'
 import { scan, type ScannedElement } from './scan'
@@ -93,15 +94,18 @@ export function newSidecar(photoExtension: string, now: Date): string {
 }
 
 function toList(changes: XmpChanges, descriptions: ScannedElement[], xml: string): Change[] {
-  const crs: Record<string, PropertyChange> = { ...changes.crs }
+  const result = parseXmp(xml)
+  const settings = result.ok ? result.settings : []
+  const own = Object.entries(changes.mcr ?? {}).map(([name, value]) => [OWN_PREFIX + name, value])
+  const stored = settingChanges(writeGlow(settings, { ...changes.crs, ...Object.fromEntries(own) }))
+  const crs: Record<string, PropertyChange> = { ...stored.crs }
   if (Object.values(crs).some((value) => value !== null)) {
     const has = (name: string) => find(descriptions, 'crs', name).length > 0
     if (!has('ProcessVersion')) {
       for (const [name, value] of Object.entries(REQUIRED)) if (!has(name)) crs[name] ??= value
     }
-    const result = parseXmp(xml)
-    const flag = result.ok && result.settings.find(({ name }) => name === 'HasSettings')
-    if (flag && flag.raw.toLowerCase() === 'false') crs['HasSettings'] ??= REQUIRED.HasSettings
+    const flag = settings.find(({ name }) => name === 'HasSettings')
+    if (flag?.raw.toLowerCase() === 'false') crs['HasSettings'] ??= REQUIRED.HasSettings
   }
   const toChanges = (namespace: Namespace, record: Readonly<Record<string, PropertyChange>>) =>
     Object.entries(record)
@@ -109,7 +113,7 @@ function toList(changes: XmpChanges, descriptions: ScannedElement[], xml: string
       .filter(({ name, value }) => value !== null || find(descriptions, namespace, name).length > 0)
   return [
     ...toChanges('crs', crs),
-    ...toChanges('mcr', changes.mcr ?? {}),
+    ...toChanges('mcr', stored.mcr ?? {}),
     ...toChanges('xmp', changes.xmp ?? {})
   ]
 }

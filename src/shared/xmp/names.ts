@@ -1,3 +1,5 @@
+import type { GlowStyle } from '../color/glow'
+
 /** XML namespaces. Files can use any prefix for them, so always compare these. */
 export const NS = {
   crs: 'http://ns.adobe.com/camera-raw-settings/1.0/',
@@ -21,12 +23,25 @@ export const NS = {
  */
 export const OWN_PREFIX = 'mcr:'
 
+/**
+ * The settings of the glow inside the app. Camera Raw 18.6 writes those without a prefix. It cannot
+ * draw light out in a direction, so files need other names for that. See `glow-names.ts`.
+ */
 export const GLOW = {
-  style: 'mcr:GlowStyle',
-  amount: 'mcr:GlowAmount',
-  range: 'mcr:GlowRange',
-  spread: 'mcr:GlowSpread',
-  warmth: 'mcr:GlowWarmth',
+  style: 'GlowStyle',
+  amount: 'Glow',
+  range: 'GlowRange',
+  spread: 'GlowSpread',
+  warmth: 'GlowWarmth',
   direction: 'mcr:GlowDirection',
   softness: 'mcr:GlowSoftness'
 } as const
+
+/** The styles by their value inside the app. Camera Raw has the same numbers. */
+export const GLOW_STYLE_NAMES = {
+  '0': 'Diffusion',
+  '1': 'Bloom',
+  '2': 'Halation',
+  Motion: 'Motion',
+  Streak: 'Streak'
+} as const satisfies Record<string, GlowStyle>

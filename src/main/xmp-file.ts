@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { open, realpath } from 'node:fs/promises'
 import type { SaveError, SettingsError } from '../shared/api'
+import { readGlow } from '../shared/xmp/glow-names'
 import { parseXmp, type XmpData } from '../shared/xmp/parse'
 import { newSidecar, UnsafeChangeError, updateXmp, type XmpChanges } from '../shared/xmp/write'
 import { backUpOnce, replaceFile, type Files } from './replace-file'
@@ -36,7 +37,9 @@ export async function readXmpFile(path: string, maxBytes = MAX_XMP_BYTES): Promi
 
 export function parseXmpBytes(bytes: Uint8Array): SettingsResult {
   const text = decode(bytes)
-  return text === undefined ? { ok: false, error: 'invalid-xml' } : parseXmp(text)
+  const result = text === undefined ? undefined : parseXmp(text)
+  if (!result?.ok) return { ok: false, error: 'invalid-xml' }
+  return { ...result, settings: readGlow(result.settings) }
 }
 
 /**

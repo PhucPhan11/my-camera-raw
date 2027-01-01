@@ -24,10 +24,7 @@ it('names only settings that exist and that the picture still ignores', () => {
 
 it('does not name what Camera Raw writes, but does not use', () => {
   // It lists every setting, and Point Color as a row of -1.
-  expect(read('tests/fixtures/camera-raw-18.6.xmp')).toEqual([
-    'Glow in Camera Raw',
-    'Masks and Retouching'
-  ])
+  expect(read('tests/fixtures/camera-raw-18.6.xmp')).toEqual(['Masks and Retouching'])
   expect(read('tests/fixtures/newer-settings.xmp')).toContain('Point Color')
   const text = (name: string, raw: string) => ({ name, raw, value: convertText(raw) })
   const neutral = [
