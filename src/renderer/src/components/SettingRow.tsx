@@ -16,8 +16,9 @@ export interface RowProps {
   showIgnored: boolean
 }
 
-export function SettingRow({ row, actions, isChanged, canReset, showIgnored }: RowProps) {
+export function SettingRow({ row, isChanged, canReset, showIgnored, ...props }: RowProps) {
   const { label, name, range, setting } = row
+  const actions = row.readOnly ? undefined : props.actions
   const isCurve = /^ToneCurvePV2012/.test(name)
   const curve = setting?.value.kind === 'curve' ? setting.value.points : undefined
 

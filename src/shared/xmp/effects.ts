@@ -2,8 +2,8 @@ import type { Setting } from './values'
 
 /**
  * What Camera Raw can do to a picture and this app cannot yet, with the settings that turn it on.
- * Zero, "False" and a missing setting mean that it is off. When the app learns one of them, the
- * test for this list fails, as a reminder to remove it here.
+ * Zero, "False" and a missing setting mean that it is off, unless `NEUTRAL` says otherwise. When
+ * the app learns one of them, the test for this list fails, as a reminder to remove it here.
  */
 export const MISSING_EFFECTS: readonly { label: string; settings: readonly string[] }[] = [
   { label: 'Crop', settings: ['HasCrop'] },
@@ -13,6 +13,7 @@ export const MISSING_EFFECTS: readonly { label: string; settings: readonly strin
   { label: 'Clarity', settings: ['Clarity2012'] },
   { label: 'Dehaze', settings: ['Dehaze'] },
   { label: 'HDR', settings: ['HDREditMode'] },
+  { label: 'Refine saturation', settings: ['CurveRefineSaturation'] },
   {
     label: 'Color Mixer',
     settings: ['Hue', 'Saturation', 'Luminance'].flatMap((kind) =>
@@ -48,9 +49,23 @@ export const MISSING_EFFECTS: readonly { label: string; settings: readonly strin
       'DefringeGreenAmount'
     ]
   },
+  {
+    label: 'Transform',
+    settings: [
+      'PerspectiveUpright',
+      'PerspectiveVertical',
+      'PerspectiveHorizontal',
+      'PerspectiveRotate',
+      'PerspectiveAspect',
+      'PerspectiveScale',
+      'PerspectiveX',
+      'PerspectiveY'
+    ]
+  },
   { label: 'Lens Blur', settings: ['LensBlur'] },
   { label: 'Grain', settings: ['GrainAmount'] },
   { label: 'Vignette', settings: ['PostCropVignetteAmount'] },
+  { label: 'Glow in Camera Raw', settings: ['Glow'] },
   {
     label: 'Masks and Retouching',
     settings: [
@@ -83,10 +98,16 @@ export function missingEffects(settings: readonly Setting[]): string[] {
   )
 }
 
-function isOn({ value }: Setting): boolean {
+/** Numbers that change nothing, if that is not zero. */
+const NEUTRAL: Readonly<Record<string, number>> = {
+  CurveRefineSaturation: 100,
+  PerspectiveScale: 100
+}
+
+function isOn({ name, value }: Setting): boolean {
   switch (value.kind) {
     case 'number':
-      return value.number !== 0
+      return value.number !== (NEUTRAL[name] ?? 0)
     case 'boolean':
       return value.boolean
     case 'text':
@@ -94,7 +115,8 @@ function isOn({ value }: Setting): boolean {
     case 'curve':
       return true
     case 'list':
-      return value.items.length > 0
+      // Camera Raw writes Point Color as a row of -1 when it is not used.
+      return value.items.some((item) => item.split(',').some((part) => Number(part) !== -1))
     case 'structure':
       return value.entries.length > 0
   }

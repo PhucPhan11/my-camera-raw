@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { isSettingChanges } from '../edit/validate'
 import { buildPanels, isIgnored, PANELS, type Panel } from './panels'
 import { parseXmp } from './parse'
 import { convertText, type Setting } from './values'
@@ -62,6 +63,53 @@ describe('buildPanels', () => {
     expect(set('Other')).toEqual(['HasSettings'])
     const shown = rowsOf(panels).filter((row) => row.setting)
     expect(shown).toHaveLength(result.settings.length)
+  })
+
+  it('has a place for what Camera Raw 18.6 writes', () => {
+    const result = parseXmp(readFileSync('tests/fixtures/camera-raw-18.6.xmp', 'utf8'))
+    if (!result.ok) throw new Error(result.error)
+    const panels = buildPanels(result.settings)
+    const set = (title: string) =>
+      rowsOf(panels, title).flatMap((row) => (row.setting ? [`${row.label} ${row.setting.raw}`] : [])) // prettier-ignore
+    expect(
+      panels.flatMap(({ groups }) => groups).find((g) => g.title === 'Glow in Camera Raw')?.rows
+    ).toMatchObject([
+      // prettier-ignore
+      { name: 'GlowStyle', names: { '0': 'Diffusion' }, setting: { raw: '0' } },
+      { name: 'Glow', setting: { raw: '50' } },
+      { name: 'GlowRange', setting: { raw: '50' } },
+      { name: 'GlowSpread', setting: { raw: '50' } },
+      { name: 'GlowWarmth', setting: { raw: '0' } }
+    ])
+    expect(set('Transform')).toEqual([
+      'Upright 0',
+      'Vertical 0',
+      'Horizontal 0',
+      'Rotate 0.0',
+      'Aspect 0',
+      'Scale 100',
+      'X offset 0.00',
+      'Y offset 0.00'
+    ])
+    expect(set('Optics')).toContain('Purple hue from 30')
+    // Left over is what describes the file, or has no documented meaning.
+    expect(rowsOf(panels, 'Other').map(({ name }) => name)).toEqual([
+      'CompatibleVersion',
+      'ReshapeAmount',
+      'OverrideLookVignette',
+      'CameraProfileDigest',
+      'HasSettings',
+      'HasCrop',
+      'AlreadyApplied'
+    ])
+    const shown = rowsOf(panels).flatMap((row) => (row.setting ? [row.name] : []))
+    expect(shown.toSorted()).toEqual(result.settings.map(({ name }) => name).toSorted())
+  })
+
+  it('does not offer to change what is only shown', () => {
+    const readOnly = PANELS.flatMap(({ groups }) => groups.flatMap(({ settings }) => settings)).filter((s) => s.readOnly) // prettier-ignore
+    expect(readOnly.map(({ name }) => name)).toEqual(['PerspectiveUpright', 'GlowStyle'])
+    for (const { name } of readOnly) expect(isSettingChanges({ [name]: '1' })).toBe(false)
   })
 
   it('puts unknown settings in Other', () => {

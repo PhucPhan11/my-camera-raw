@@ -13,6 +13,7 @@ import {
 
 const EXAMPLE = readFileSync('example/PP_06598.xmp', 'utf8')
 const NEWER = readFileSync('tests/fixtures/newer-settings.xmp', 'utf8')
+const CAMERA_RAW = readFileSync('tests/fixtures/camera-raw-18.6.xmp', 'utf8')
 const NOW = new Date('2026-12-30T01:02:03Z')
 
 const rawSettings = (xml: string): Record<string, string> => {
@@ -42,6 +43,14 @@ describe('updateXmp', () => {
     expect(updated).toContain(`xmp:MetadataDate="${toXmpDate(NOW)}"`)
     expect(updated.split('\n')).toHaveLength(EXAMPLE.split('\n').length)
     expect(rawSettings(updated)).toEqual({ ...rawSettings(EXAMPLE), Exposure2012: '+1.25' })
+  })
+
+  it('keeps everything that Camera Raw 18.6 wrote', () => {
+    const updated = updateXmp(CAMERA_RAW, { crs: { Exposure2012: '+1.25' } }, NOW)
+    expect(rawSettings(updated)).toEqual({ ...rawSettings(CAMERA_RAW), Exposure2012: '+1.25' })
+    expect(changedLines(CAMERA_RAW, updated)).toEqual([
+      '         <crs:Exposure2012>+1.25</crs:Exposure2012>'
+    ])
   })
 
   it('adds a setting beside the others, and removes it without a trace', () => {

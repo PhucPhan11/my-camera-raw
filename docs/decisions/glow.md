@@ -42,6 +42,20 @@ Light above four times white does not glow more, otherwise raising Exposure woul
 - Inside the app the names start with `mcr:`. Names in XML have no colon, so they are never mistaken for one of Adobe's, even if Adobe uses the same word.
 - If a real file ever shows Adobe's names, the app should read and write those instead. See issue #8.
 
+## The names of Camera Raw
+
+Camera Raw 18.6 writes these in Adobe's own namespace, and only if `Glow` is not 0. They were found by opening a photo with `Glow` at 50, and then other values, in Camera Raw with a script. The numbers of the styles come from the pictures, where only one has red edges, for example.
+
+| Setting                   | Values                           | Without a value |
+| ------------------------- | -------------------------------- | --------------- |
+| `Glow`                    | 0 to 100, the amount             | 0, off          |
+| `GlowStyle`               | 0 Diffusion, 1 Bloom, 2 Halation | 0               |
+| `GlowRange`, `GlowSpread` | 0 to 100                         | 50              |
+| `GlowWarmth`              | -100 to +100                     | 0               |
+
+- A number outside of these limits counts as missing, so 101 is not 100.
+- Motion and Streak need Camera Raw 19.0. Their names are not known.
+
 ## Measurements
 
 One step of Exposure with the example, window of 1500 × 950, until the graphics card is done. On the computer of the maintainer, 40 steps each. The goal is less than 33 ms.

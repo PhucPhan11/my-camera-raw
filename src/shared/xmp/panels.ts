@@ -25,6 +25,8 @@ export interface SettingDefinition {
   names?: Readonly<Record<string, string>>
   /** Hidden when missing, instead of being listed as "Not set". */
   optional?: boolean
+  /** Only shown, because the app cannot set it correctly. */
+  readOnly?: boolean
   /** Hidden unless another setting has one of these values, because it does nothing then. */
   onlyWith?: { name: string; values: readonly string[] }
 }
@@ -113,6 +115,8 @@ export const PREVIEWED: ReadonlySet<string> = new Set([
 const DESCRIPTIONS: ReadonlySet<string> = new Set([
   'ProcessVersion',
   'Version',
+  'CompatibleVersion',
+  'CameraProfileDigest',
   'HasSettings',
   'AlreadyApplied',
   'RawFileName'
@@ -195,6 +199,7 @@ export const PANELS: readonly PanelDefinition[] = [
           optional('ToneCurvePV2012Red', 'Red points'),
           optional('ToneCurvePV2012Green', 'Green points'),
           optional('ToneCurvePV2012Blue', 'Blue points'),
+          optional('CurveRefineSaturation', 'Refine saturation'),
           optional('ParametricHighlights', 'Highlights', SIGNED),
           optional('ParametricLights', 'Lights', SIGNED),
           optional('ParametricDarks', 'Darks', SIGNED),
@@ -298,6 +303,7 @@ export const PANELS: readonly PanelDefinition[] = [
           { name: 'LensProfileEnable', label: 'Profile corrections', names: ON_OFF },
           { name: 'LensProfileSetup', label: 'Setup' },
           optional('LensProfileName', 'Profile'),
+          optional('LensProfileFilename', 'Profile file'),
           slider('LensProfileDistortionScale', 'Distortion', DOUBLE),
           slider('LensProfileVignettingScale', 'Vignetting', DOUBLE),
           { name: 'AutoLateralCA', label: 'Remove chromatic aberration', names: ON_OFF }
@@ -310,7 +316,42 @@ export const PANELS: readonly PanelDefinition[] = [
           slider('VignetteAmount', 'Vignetting', SIGNED),
           optional('VignetteMidpoint', 'Vignetting midpoint', HALF),
           slider('DefringePurpleAmount', 'Defringe purple', { min: 0, max: 20 }),
-          slider('DefringeGreenAmount', 'Defringe green', { min: 0, max: 20 })
+          optional('DefringePurpleHueLo', 'Purple hue from'),
+          optional('DefringePurpleHueHi', 'Purple hue to'),
+          slider('DefringeGreenAmount', 'Defringe green', { min: 0, max: 20 }),
+          optional('DefringeGreenHueLo', 'Green hue from'),
+          optional('DefringeGreenHueHi', 'Green hue to')
+        ]
+      }
+    ]
+  },
+  {
+    title: 'Transform',
+    groups: [
+      {
+        settings: [
+          {
+            name: 'PerspectiveUpright',
+            label: 'Upright',
+            names: {
+              '0': 'Off',
+              '1': 'Auto',
+              '2': 'Full',
+              '3': 'Level',
+              '4': 'Vertical',
+              '5': 'Guided'
+            },
+            optional: true,
+            // Camera Raw also stores what it found in the photo.
+            readOnly: true
+          },
+          optional('PerspectiveVertical', 'Vertical'),
+          optional('PerspectiveHorizontal', 'Horizontal'),
+          optional('PerspectiveRotate', 'Rotate'),
+          optional('PerspectiveAspect', 'Aspect'),
+          optional('PerspectiveScale', 'Scale'),
+          optional('PerspectiveX', 'X offset'),
+          optional('PerspectiveY', 'Y offset')
         ]
       }
     ]
@@ -343,6 +384,23 @@ export const PANELS: readonly PanelDefinition[] = [
             label: 'Style',
             names: { '1': 'Highlight Priority', '2': 'Color Priority', '3': 'Paint Overlay' }
           }
+        ]
+      },
+      {
+        // The names and styles are those that Camera Raw 18.6 writes. See `docs/decisions/glow.md`.
+        title: 'Glow in Camera Raw',
+        settings: [
+          {
+            name: 'GlowStyle',
+            label: 'Style',
+            names: { '0': 'Diffusion', '1': 'Bloom', '2': 'Halation' },
+            optional: true,
+            readOnly: true
+          },
+          optional('Glow', 'Amount'),
+          optional('GlowRange', 'Range'),
+          optional('GlowSpread', 'Spread'),
+          optional('GlowWarmth', 'Warmth')
         ]
       },
       {
@@ -388,6 +446,7 @@ export const PANELS: readonly PanelDefinition[] = [
         settings: [
           { name: 'CameraProfile', label: 'Profile' },
           optional('Look', 'Look'),
+          optional('ConvertToGrayscale', 'Black and white'),
           { name: 'ProcessVersion', label: 'Process version' },
           { name: 'Version', label: 'Camera Raw version' }
         ]

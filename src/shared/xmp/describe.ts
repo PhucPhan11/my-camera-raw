@@ -61,10 +61,13 @@ export function describeStructures(structures: readonly Structure[], label: stri
   })
 }
 
+/** Camera Raw writes it into every mask. It changes nothing at 100. */
+const REFINE_SATURATION = 'LocalCurveRefineSaturation'
+
 /** Leaves out identifiers, and adjustments that a mask does not use. */
 function isUseful(name: string, text: string): boolean {
   if (/(ID|Digest)$/.test(name) || text.trim() === '') return false
-  return !(name.startsWith('Local') && Number(text) === 0)
+  return !(name.startsWith('Local') && Number(text) === (name === REFINE_SATURATION ? 100 : 0))
 }
 
 /** `LocalExposure2012` becomes "Exposure", and `MaskInverted` becomes "Inverted". */
