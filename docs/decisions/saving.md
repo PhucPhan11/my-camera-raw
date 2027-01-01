@@ -33,7 +33,7 @@ An XMP file can hold data that this app does not know, such as masks, history or
 ## Limits
 
 - The check in step 6 and the rename are two steps. Another program could save in between, within a few milliseconds.
-- The example file seems to have been written by a tool, so it does not show what Camera Raw itself writes.
+- The example file seems to have been written by a tool, so it does not show what Camera Raw itself writes. `tests/fixtures/camera-raw-18.6.xmp` does: Camera Raw 18.6 handed these settings to Photoshop, for a photo with a glow and two masks. Everything but its own settings was removed.
 
 ## Checked with Camera Raw
 

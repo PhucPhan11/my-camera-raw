@@ -8,7 +8,9 @@ export type SettingChanges = Readonly<Record<string, PropertyChange>>
 export const EDITABLE: ReadonlySet<string> = new Set([
   ...PANELS.flatMap((panel) =>
     panel.groups.flatMap((group) =>
-      group.settings.flatMap(({ name, range, names }) => (range || names ? [name] : []))
+      group.settings.flatMap(({ name, range, names, readOnly }) =>
+        (range || names) && !readOnly ? [name] : []
+      )
     )
   ),
   ...PRESET_NAMES.flatMap(({ name, settings }) => [name, ...settings])

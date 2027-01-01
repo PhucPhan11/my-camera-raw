@@ -93,6 +93,25 @@ test('shows masks and other newer settings as readable entries', async () => {
   ).toBeVisible()
 })
 
+test('shows the glow, transform and masks of Camera Raw 18.6', async () => {
+  await openXmp(resolve('tests/fixtures/camera-raw-18.6.xmp'))
+  const glow = page.getByRole('region', { name: 'Glow in Camera Raw' })
+  await expect(glow.locator('[data-setting]')).toHaveCount(5)
+  await expectSetting(page, 'GlowStyle', 'Diffusion')
+  await expectSetting(page, 'Glow', '50')
+  await expectSetting(page, 'PerspectiveUpright', 'Off')
+  await expectSetting(page, 'PerspectiveScale', '100')
+  // These are only shown, although other settings of the file can be changed.
+  await expect(page.locator('[data-setting="Exposure2012"]').getByRole('slider')).toBeVisible()
+  await expect(glow.getByRole('combobox')).toHaveCount(0)
+  await expect(panel('Transform').getByRole('combobox')).toHaveCount(0)
+
+  const masks = panel('Masks and Retouching')
+  await expect(masks.getByText('Linear Gradient 1', { exact: true })).toBeVisible()
+  await expect(masks.getByText('Radial Gradient 1', { exact: true })).toBeVisible()
+  await expect(panel('Other').locator('[data-setting]')).toHaveCount(7)
+})
+
 test('explains why a file cannot be shown', async () => {
   const broken = join(folder, 'broken.xmp')
   const unrelated = join(folder, 'unrelated.xmp')

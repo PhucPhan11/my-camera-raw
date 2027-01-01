@@ -21,7 +21,7 @@ This file is the single source of instructions for AI tools. `CLAUDE.md` only im
 | `src/shared`     | Types, the photo reader, color math, the writers for exports, the XMP parser, the panel table and editing. Used by both sides |
 | `tests/e2e`      | Playwright tests that drive the built app. Unit tests sit next to the code they cover                                         |
 | `tests/support`  | Builds small photo files and a color chart for tests                                                                          |
-| `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`                                                                               |
+| `tests/fixtures` | Test files. ExifTool wrote `newer-settings.xmp`, and Camera Raw 18.6 wrote `camera-raw-18.6.xmp`                              |
 | `resources`      | The icon of the app. `icon.ico` and `icon.png` are made from the drawings                                                     |
 | `scripts`        | The checks and graph commands described below                                                                                 |
 | `.run`           | Run configurations for IntelliJ IDEA. They start the scripts of `package.json`                                                |
@@ -99,7 +99,7 @@ Ratings and labels are `xmp:Rating` and `xmp:Label`. `src/main/photos.ts` saves 
 
 ## How to
 
-**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". If it changes the picture, add it to `PREVIEWED` there too, otherwise it is marked. Give it a `range` to make it a slider, mark it `optional` to hide it when missing, or give it `onlyWith` to hide it when another setting makes it useless. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
+**Show another Camera Raw setting:** add it to `PANELS` in `src/shared/xmp/panels.ts`. The parser already reads every setting, and unlisted ones appear under "Other". If it changes the picture, add it to `PREVIEWED` there too, otherwise it is marked. Give it a `range` to make it a slider, mark it `optional` to hide it when missing, give it `onlyWith` to hide it when another setting makes it useless, or `readOnly` if the app cannot set it correctly. If Camera Raw can switch it on, add it to `src/shared/xmp/effects.ts`. Take names from a real file or from [ExifTool's list](https://exiftool.org/TagNames/XMP.html#crs), never from a guess. `src/shared/xmp/describe.ts` makes nested data such as masks readable.
 
 **Let a setting change the picture:** read it in `lookOf`, use it in `prepareDevelop` or `developPixel`, do the same in `DEVELOP` in `shaders.ts`, add it to `PREVIEWED`, remove it from `src/shared/xmp/effects.ts`, and add it to `SETTINGS` in `tests/e2e/render.test.ts`, which compares both calculations. See `docs/decisions/rendering.md`.
 
